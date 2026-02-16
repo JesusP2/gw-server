@@ -10,6 +10,8 @@ logs/
 *.db
 *.db-shm
 *.db-wal
+!captures/
+!captures/*.gwpk
 
 # Go binaries from local builds
 auth/godswar-auth

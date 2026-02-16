@@ -20,6 +20,7 @@ set -euo pipefail
 #   AUTH_GAME_HOST='127.1.1.110' AUTH_GAME_PORT='13333'
 #   GAME_LISTEN='0.0.0.0' GAME_PORT='31333'
 #   GAME_STARTUP_CAPTURE='/path/to/session.gwpk'
+#   GAME_ALLOW_EMPTY_STARTUP='0' (set 1 to allow startup replay disabled)
 #   GAME_PRE_LIMIT='0' GAME_POST_LIMIT='0' GAME_SEND_DELAY_MS='0'
 #   GAME_NO_CHAR_FACTION='0' GAME_DUMP_BYTES='0'
 #   PROXY_LISTEN='0.0.0.0' PROXY_AUTH_PORT='5999' PROXY_LOGIN_PORT='1333' PROXY_GAME_PORT='13333'
@@ -53,7 +54,8 @@ AUTH_GAME_PORT="${AUTH_GAME_PORT:-13333}"
 GAME_LISTEN="${GAME_LISTEN:-0.0.0.0}"
 GAME_PORT="${GAME_PORT:-31333}"
 GAME_DB="${GAME_DB:-${AUTH_DB}}"
-GAME_STARTUP_CAPTURE="${GAME_STARTUP_CAPTURE:-${PROXY_DIR}/session1.gwpk}"
+GAME_STARTUP_CAPTURE="${GAME_STARTUP_CAPTURE:-${ROOT_DIR}/captures/session1.gwpk}"
+GAME_ALLOW_EMPTY_STARTUP="${GAME_ALLOW_EMPTY_STARTUP:-0}"
 GAME_PRE_LIMIT="${GAME_PRE_LIMIT:-0}"
 GAME_POST_LIMIT="${GAME_POST_LIMIT:-0}"
 GAME_SEND_DELAY_MS="${GAME_SEND_DELAY_MS:-0}"
@@ -239,6 +241,17 @@ start_stack() {
   ensure_executable "${GAME_DIR}/godswar-game"
   ensure_executable "${PROXY_DIR}/godswar-proxy"
 
+  if [[ ! -f "${GAME_STARTUP_CAPTURE}" ]]; then
+    if [[ "${GAME_ALLOW_EMPTY_STARTUP}" == "1" ]]; then
+      echo "Warning: startup capture not found: ${GAME_STARTUP_CAPTURE}" >&2
+      echo "         continuing with startup replay disabled (may break character load)." >&2
+    else
+      echo "Missing startup capture: ${GAME_STARTUP_CAPTURE}" >&2
+      echo "Set GAME_STARTUP_CAPTURE to a valid .gwpk or GAME_ALLOW_EMPTY_STARTUP=1 to bypass." >&2
+      exit 1
+    fi
+  fi
+
   local run_id
   run_id="$(date +%Y%m%d_%H%M%S)"
   local run_log_dir="${LOG_ROOT}/${run_id}"
@@ -313,6 +326,7 @@ start_stack() {
   echo "  Auth : ${AUTH_LISTEN}:${AUTH_PORT} -> DB ${AUTH_DB}"
   echo "  Game : ${GAME_LISTEN}:${GAME_PORT} (proxy forwards ${PROXY_GAME_PORT} -> ${PROXY_GAME_REMOTE})"
   echo "         mode=auto-char-routing no-char-faction=${GAME_NO_CHAR_FACTION} dump-bytes=${GAME_DUMP_BYTES}"
+  echo "         startup-capture=${GAME_STARTUP_CAPTURE}"
   echo "  Proxy: ${PROXY_LISTEN}:${PROXY_AUTH_PORT},${PROXY_LOGIN_PORT},${PROXY_GAME_PORT}"
   echo "         AUTH->${PROXY_AUTH_REMOTE} LOGIN->${PROXY_LOGIN_REMOTE} GAME->${PROXY_GAME_REMOTE}"
   echo "Logs:"
