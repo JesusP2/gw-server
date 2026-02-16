@@ -625,8 +625,9 @@ func (h *GameHandler) recvPacket() (*Packet, error) {
 				if dumpLen > 64 {
 					dumpLen = 64
 				}
+				head := h.reader.Peek(dumpLen)
 				log.Printf("[GAME] recv error with %d buffered decrypted bytes (first %d):\n%s",
-					buffered, dumpLen, hex.Dump(h.reader.buf[:dumpLen]))
+					buffered, dumpLen, hex.Dump(head))
 			}
 			return nil, err
 		}

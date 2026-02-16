@@ -170,8 +170,9 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 					if dumpLen > 64 {
 						dumpLen = 64
 					}
+					head := reader.Peek(dumpLen)
 					log.Printf("[%s] %s EOF with %d undecoded decrypted bytes (first %d):\n%s",
-						connType, direction, reader.Buffered(), dumpLen, hex.Dump(reader.buf[:dumpLen]))
+						connType, direction, reader.Buffered(), dumpLen, hex.Dump(head))
 				}
 				log.Printf("[%s] %s reached EOF", connType, direction)
 			} else {

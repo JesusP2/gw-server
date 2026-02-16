@@ -3,6 +3,9 @@ module godswar-game
 go 1.25.7
 
 require modernc.org/sqlite v1.45.0
+require godswar-common v0.0.0
+
+replace godswar-common => ../common
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

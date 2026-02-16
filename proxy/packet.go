@@ -1,13 +1,14 @@
 package main
 
 import (
-	"encoding/binary"
 	"fmt"
+
+	"godswar-common/gwproto"
 )
 
 const (
-	HeaderSize    = 4    // 2 (length) + 2 (msg_type)
-	MaxPacketSize = 2048 // enforced by client
+	HeaderSize    = gwproto.HeaderSize    // 2 (length) + 2 (msg_type)
+	MaxPacketSize = gwproto.MaxPacketSize // enforced by client
 )
 
 // Packet represents a single decoded game protocol message.
@@ -27,76 +28,60 @@ func (p *Packet) Name() string {
 
 // PacketReader buffers a decrypted TCP stream and extracts complete packets.
 type PacketReader struct {
-	buf []byte
+	inner gwproto.Reader
 }
 
 // Write appends decrypted data to the internal buffer.
 func (r *PacketReader) Write(data []byte) {
-	r.buf = append(r.buf, data...)
+	r.inner.Write(data)
+}
+
+// Peek returns up to the first n buffered bytes (copy).
+func (r *PacketReader) Peek(n int) []byte {
+	return r.inner.Peek(n)
 }
 
 // Next extracts the next complete packet from the buffer, if available.
 // Returns nil, false if insufficient data for a complete packet.
 func (r *PacketReader) Next() (*Packet, bool) {
-	if len(r.buf) < 2 {
+	pkt, ok := r.inner.Next()
+	if !ok {
 		return nil, false
 	}
-
-	length := binary.LittleEndian.Uint16(r.buf[0:2])
-
-	// Sanity check
-	if length < HeaderSize || length > MaxPacketSize {
-		// Bad length — likely decryption error or desync.
-		// Return a synthetic error packet so the caller can log it.
-		return nil, false
-	}
-
-	if len(r.buf) < int(length) {
-		return nil, false // incomplete packet, wait for more data
-	}
-
-	pkt := &Packet{
-		Length:  length,
-		MsgType: binary.LittleEndian.Uint16(r.buf[2:4]),
-	}
-	if length > HeaderSize {
-		pkt.Payload = make([]byte, length-HeaderSize)
-		copy(pkt.Payload, r.buf[HeaderSize:length])
-	}
-
-	// Advance buffer
-	r.buf = r.buf[length:]
-
-	return pkt, true
+	return &Packet{
+		Length:  pkt.Length,
+		MsgType: pkt.MsgType,
+		Payload: pkt.Payload,
+	}, true
 }
 
 // Buffered returns the number of bytes waiting in the buffer.
 func (r *PacketReader) Buffered() int {
-	return len(r.buf)
+	return r.inner.Buffered()
 }
 
 // MsgNames maps message type IDs to human-readable names.
 // Sourced from message_protocol.md, symbols_messages.txt, and live traffic analysis.
 var MsgNames = map[uint16]string{
 	// Auth protocol (observed from live traffic on port 5999)
-	0x0001: "AUTH_LOGIN_REQ",    // C→S: auth request (contains "he" sub-cmd + hash)
-	0x0003: "AUTH_ACK",          // S→C: auth acknowledgement
-	0x0004: "AUTH_LOGIN_DATA",   // C→S: login data (contains "ol" sub-cmd + account)
-	0x0006: "AUTH_SESSION_REQ",  // C→S: session request with token
-	0x0007: "AUTH_SERVER_INFO",  // S→C: server details
+	0x0001: "AUTH_LOGIN_REQ",   // C→S: auth request (contains "he" sub-cmd + hash)
+	0x0003: "AUTH_ACK",         // S→C: auth acknowledgement
+	0x0004: "AUTH_LOGIN_DATA",  // C→S: login data (contains "ol" sub-cmd + account)
+	0x0006: "AUTH_SESSION_REQ", // C→S: session request with token
+	0x0007: "AUTH_SERVER_INFO", // S→C: server details
 
 	// Auth protocol — game-range IDs used during auth
 	0x2710: "AUTH_GAME_LOGIN",    // C→S: username + session token to game server
 	0x2711: "AUTH_GAME_REDIRECT", // S→C: game server IP + port + session token
 	0x2712: "AUTH_PLAYER_INFO",   // S→C: player name + stats summary
 	0x2715: "AUTH_UNKNOWN_2715",
-	0x2716: "AUTH_GAME_TOKEN",    // C→S: username + session token (game verify)
+	0x2716: "AUTH_GAME_TOKEN", // C→S: username + session token (game verify)
 	0x2717: "AUTH_UNKNOWN_2717",
 
 	// Main dispatch — handshake / login / core
 	0x271c: "MSG_INVITER_TIP",
 	0x271e: "MSG_INVITER_CHECK",
-	0x271f: "MSG_HEARTBEAT_TICK",   // C→S keepalive every ~2sec, 4 bytes [5B 16 81 00]
+	0x271f: "MSG_HEARTBEAT_TICK", // C→S keepalive every ~2sec, 4 bytes [5B 16 81 00]
 	0x2729: "MSG_ENTITY_STATE",
 	0x272a: "MSG_COMBAT_UPDATE",
 	0x272b: "MSG_PLAYER_FULL_SYNC",
@@ -106,7 +91,7 @@ var MsgNames = map[uint16]string{
 	0x2732: "MSG_CHARACTER_STATS",
 	0x2723: "MSG_PLAYER_FULL_DATA", // S→C: full character state (1624 bytes)
 	0x2725: "MSG_UNKNOWN_2725",
-	0x2731: "MSG_NPC_ENTITY_DATA",  // S→C: NPC/entity records (888 bytes each)
+	0x2731: "MSG_NPC_ENTITY_DATA", // S→C: NPC/entity records (888 bytes each)
 	0x2733: "MSG_UNKNOWN_2733",
 	0x2735: "MSG_UNKNOWN_2735",
 	0x273b: "MSG_UNKNOWN_273B",
@@ -211,12 +196,12 @@ var MsgNames = map[uint16]string{
 	0x27cc: "MSG_UNKNOWN_27CC",
 	0x27cd: "MSG_UNKNOWN_27CD",
 	0x27cf: "MSG_TARGETINFO",
-	0x27d2: "MSG_MOVE_UPDATE",    // C→S: position update (16 bytes: sub-type + x/y/z floats)
+	0x27d2: "MSG_MOVE_UPDATE", // C→S: position update (16 bytes: sub-type + x/y/z floats)
 	0x27d3: "MSG_UNKNOWN_27D3",
 	0x27d4: "MSG_UNKNOWN_27D4",
 	0x27d5: "MSG_UNKNOWN_27D5",
 	0x27d6: "MSG_UNKNOWN_27D6",
-	0x27d7: "MSG_GUILD_NAME",     // S→C: guild name + info
+	0x27d7: "MSG_GUILD_NAME", // S→C: guild name + info
 	0x27d8: "MSG_UNKNOWN_27D8",
 	0x27d9: "MSG_UNKNOWN_27D9",
 	0x27da: "MSG_UNKNOWN_27DA",
