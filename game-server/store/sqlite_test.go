@@ -148,6 +148,118 @@ func TestCreateCharacterAndLookups(t *testing.T) {
 	}
 }
 
+func TestCharacterPositionAndStatsPersistence(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	ensureAccountsTable(t, s)
+	seedAccount(t, s, 42, "stateful")
+
+	ch, err := s.CreateCharacter(ctx, 42, "Walker", 1, 1)
+	if err != nil {
+		t.Fatalf("CreateCharacter: %v", err)
+	}
+
+	if err := s.UpdateCharacterPosition(ctx, ch.ID, 9, 11.5, 22.5, 33.5); err != nil {
+		t.Fatalf("UpdateCharacterPosition: %v", err)
+	}
+
+	got, err := s.GetCharacterByAccountAndName(ctx, 42, "Walker")
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if got == nil {
+		t.Fatalf("expected character")
+	}
+	if got.MapID != 9 || got.X != 11.5 || got.Y != 22.5 || got.Z != 33.5 {
+		t.Fatalf("position mismatch: map=%d xyz=(%v,%v,%v)", got.MapID, got.X, got.Y, got.Z)
+	}
+
+	stats, err := s.GetCharacterStats(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("GetCharacterStats: %v", err)
+	}
+	stats.Level = 12
+	stats.XP = 77
+	if err := s.SaveCharacterStats(ctx, stats); err != nil {
+		t.Fatalf("SaveCharacterStats: %v", err)
+	}
+
+	stats2, err := s.GetCharacterStats(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("GetCharacterStats second: %v", err)
+	}
+	if stats2.Level != 12 || stats2.XP != 77 {
+		t.Fatalf("stats mismatch: %+v", stats2)
+	}
+}
+
+func TestGameplayStateUpserts(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	ensureAccountsTable(t, s)
+	seedAccount(t, s, 5, "gameplay")
+
+	ch, err := s.CreateCharacter(ctx, 5, "Upserter", 0, 0)
+	if err != nil {
+		t.Fatalf("CreateCharacter: %v", err)
+	}
+
+	if err := s.UpsertSkill(ctx, SkillState{CharacterID: ch.ID, SkillID: 101, Level: 2}); err != nil {
+		t.Fatalf("UpsertSkill: %v", err)
+	}
+	if err := s.UpsertQuestState(ctx, QuestState{CharacterID: ch.ID, QuestID: 77, State: "active", Progress: 3, Rewarded: true}); err != nil {
+		t.Fatalf("UpsertQuestState: %v", err)
+	}
+	if err := s.UpsertInventoryItem(ctx, InventoryItem{CharacterID: ch.ID, Slot: 4, ItemID: 9001, Quantity: 2, UpgradeLevel: 3, Bound: true}); err != nil {
+		t.Fatalf("UpsertInventoryItem: %v", err)
+	}
+	if err := s.UpsertEquipmentSlot(ctx, ch.ID, 2, 9001, 3); err != nil {
+		t.Fatalf("UpsertEquipmentSlot: %v", err)
+	}
+
+	var skillLevel int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT level FROM skills WHERE character_id=? AND skill_id=?`, ch.ID, 101).
+		Scan(&skillLevel); err != nil {
+		t.Fatalf("query skill: %v", err)
+	}
+	if skillLevel != 2 {
+		t.Fatalf("skill level: got %d want 2", skillLevel)
+	}
+
+	var questState string
+	var questProgress int
+	var rewarded int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT state, progress, rewarded FROM quest_states WHERE character_id=? AND quest_id=?`, ch.ID, 77).
+		Scan(&questState, &questProgress, &rewarded); err != nil {
+		t.Fatalf("query quest: %v", err)
+	}
+	if questState != "active" || questProgress != 3 || rewarded != 1 {
+		t.Fatalf("quest state mismatch: state=%q progress=%d rewarded=%d", questState, questProgress, rewarded)
+	}
+
+	var invItemID, invQty, invUpgrade, invBound int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT item_id, quantity, upgrade_level, bound FROM inventory_items WHERE character_id=? AND slot=?`, ch.ID, 4).
+		Scan(&invItemID, &invQty, &invUpgrade, &invBound); err != nil {
+		t.Fatalf("query inventory: %v", err)
+	}
+	if invItemID != 9001 || invQty != 2 || invUpgrade != 3 || invBound != 1 {
+		t.Fatalf("inventory mismatch: item=%d qty=%d up=%d bound=%d", invItemID, invQty, invUpgrade, invBound)
+	}
+
+	var equipItemID, equipUpgrade int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT item_id, upgrade_level FROM equipment_slots WHERE character_id=? AND slot=?`, ch.ID, 2).
+		Scan(&equipItemID, &equipUpgrade); err != nil {
+		t.Fatalf("query equipment: %v", err)
+	}
+	if equipItemID != 9001 || equipUpgrade != 3 {
+		t.Fatalf("equipment mismatch: item=%d up=%d", equipItemID, equipUpgrade)
+	}
+}
+
 func TestIsUniqueConstraint(t *testing.T) {
 	if isUniqueConstraint(nil) {
 		t.Fatalf("nil error should not be unique constraint")

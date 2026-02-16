@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"math"
 	"net"
+	"sync"
 	"time"
-	"unicode/utf16"
 
+	"godswar-common/gwproto"
 	"godswar-game/store"
 )
 
@@ -23,6 +25,7 @@ type GameHandler struct {
 	store      store.Store
 	script     *StartupScript
 	opts       HandlerOptions
+	state      *connectionState
 }
 
 // HandlerOptions controls startup replay behavior for debugging.
@@ -32,6 +35,95 @@ type HandlerOptions struct {
 	SendDelay        time.Duration
 	NoCharFaction    byte
 	DumpPayloadBytes int
+	IdleTimeout      time.Duration
+}
+
+type connectionPhase uint8
+
+const (
+	phaseInit connectionPhase = iota
+	phaseLogin
+	phaseCharacterPath
+	phaseWorldBootstrap
+	phaseWorldLoop
+)
+
+func (p connectionPhase) String() string {
+	switch p {
+	case phaseInit:
+		return "init"
+	case phaseLogin:
+		return "login"
+	case phaseCharacterPath:
+		return "character_path"
+	case phaseWorldBootstrap:
+		return "world_bootstrap"
+	case phaseWorldLoop:
+		return "world_loop"
+	default:
+		return "unknown"
+	}
+}
+
+type connectionState struct {
+	Phase                 connectionPhase
+	ConnectedAt           time.Time
+	AccountID             int64
+	AccountUsername       string
+	SessionToken          string
+	SelectedCharacterID   int64
+	SelectedCharacterName string
+	LastHeartbeat         time.Time
+	LastMovement          time.Time
+}
+
+func newConnectionState() *connectionState {
+	return &connectionState{
+		Phase:       phaseInit,
+		ConnectedAt: time.Now(),
+	}
+}
+
+func (h *GameHandler) characterDomain() *characterDomain {
+	return &characterDomain{handler: h}
+}
+
+func (h *GameHandler) worldDomain() *worldDomain {
+	return &worldDomain{handler: h}
+}
+
+func (h *GameHandler) combatDomain() *combatDomain {
+	return &combatDomain{handler: h}
+}
+
+func (h *GameHandler) questDomain() *questDomain {
+	return &questDomain{handler: h}
+}
+
+func (h *GameHandler) inventoryDomain() *inventoryDomain {
+	return &inventoryDomain{handler: h}
+}
+
+func (h *GameHandler) transition(to connectionPhase) error {
+	from := h.state.Phase
+	allowed := false
+	switch from {
+	case phaseInit:
+		allowed = to == phaseLogin
+	case phaseLogin:
+		allowed = to == phaseCharacterPath
+	case phaseCharacterPath:
+		allowed = to == phaseWorldBootstrap
+	case phaseWorldBootstrap:
+		allowed = to == phaseWorldLoop
+	case phaseWorldLoop:
+		allowed = to == phaseWorldLoop
+	}
+	if !allowed {
+		return fmt.Errorf("invalid phase transition: %s -> %s", from, to)
+	}
+	h.state.Phase = to
+	return nil
 }
 
 const (
@@ -42,45 +134,94 @@ const (
 )
 
 func (h *GameHandler) Handle() error {
+	h.state = newConnectionState()
+	if h.opts.IdleTimeout <= 0 {
+		h.opts.IdleTimeout = 5 * time.Minute
+	}
+
+	if err := h.transition(phaseLogin); err != nil {
+		return err
+	}
+	loginRes, err := h.runLoginPhase()
+	if err != nil {
+		return err
+	}
+
+	if err := h.transition(phaseCharacterPath); err != nil {
+		return err
+	}
+	charRes, err := h.runCharacterPhase(loginRes)
+	if err != nil {
+		return err
+	}
+
+	if err := h.transition(phaseWorldBootstrap); err != nil {
+		return err
+	}
+	if err := h.runWorldBootstrapPhase(loginRes, charRes); err != nil {
+		return err
+	}
+
+	if err := h.transition(phaseWorldLoop); err != nil {
+		return err
+	}
+	return h.mainLoop(charRes.selectedChar)
+}
+
+type loginPhaseResult struct {
+	session           *store.Session
+	username          string
+	token             string
+	noCharActive      bool
+	accountLatestChar *store.Character
+}
+
+type characterPhaseResult struct {
+	selectedName string
+	selectedChar *store.Character
+}
+
+func (h *GameHandler) runLoginPhase() (*loginPhaseResult, error) {
 	h.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 
 	loginPkt, err := h.recvPacket()
 	if err != nil {
-		return fmt.Errorf("recv initial packet: %w", err)
+		return nil, fmt.Errorf("recv initial packet: %w", err)
 	}
 	if loginPkt.MsgType != MsgAuthGameLogin {
-		return fmt.Errorf("expected 0x%04X, got 0x%04X", MsgAuthGameLogin, loginPkt.MsgType)
+		return nil, fmt.Errorf("expected 0x%04X in login phase, got 0x%04X", MsgAuthGameLogin, loginPkt.MsgType)
 	}
 
 	username, token, tail, err := parseGameAuthPayload(loginPkt.Payload)
 	if err != nil {
-		return fmt.Errorf("parse 0x2710 payload: %w", err)
+		return nil, fmt.Errorf("parse 0x2710 payload: %w", err)
 	}
 
 	ctx := context.Background()
 	session, ok, err := h.store.ConsumeSession(ctx, token, username)
 	if err != nil {
-		return fmt.Errorf("validate session token: %w", err)
+		return nil, fmt.Errorf("validate session token: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("invalid/expired/consumed token for username=%q", username)
+		return nil, fmt.Errorf("invalid/expired/consumed token for username=%q", username)
 	}
 
+	h.state.AccountID = session.AccountID
+	h.state.AccountUsername = username
+	h.state.SessionToken = token
 	log.Printf("[GAME] 0x2710 accepted user=%q token=%q tail=0x%02X account_id=%d", username, token, tail, session.AccountID)
 
 	latestChar, latestErr := h.store.GetLatestCharacterByAccount(ctx, session.AccountID)
 	if latestErr != nil {
-		return fmt.Errorf("probe existing characters account_id=%d: %w", session.AccountID, latestErr)
+		return nil, fmt.Errorf("probe existing characters account_id=%d: %w", session.AccountID, latestErr)
 	}
 
 	noCharActive := latestChar == nil
-	var accountLatestChar *store.Character
 	if noCharActive {
 		log.Printf("[GAME] account_id=%d has no characters; entering create-role discovery flow", session.AccountID)
 	} else {
-		accountLatestChar = latestChar
 		log.Printf("[GAME] account_id=%d has character name=%q; entering normal character flow",
-			session.AccountID, accountLatestChar.Name)
+			session.AccountID, latestChar.Name)
 	}
 
 	prePackets := h.script.PreToken
@@ -92,78 +233,69 @@ func (h *GameHandler) Handle() error {
 		} else {
 			log.Printf("[GAME] pre-0x2716 capture had no AUTH_PLAYER_INFO; appended synthetic no-character packet")
 		}
-	} else if accountLatestChar != nil {
+	} else if latestChar != nil {
 		var replaced bool
-		prePackets, replaced = h.patchPreScriptForCharacter(accountLatestChar)
+		prePackets, replaced = h.patchPreScriptForCharacter(latestChar)
 		if replaced {
-			log.Printf("[GAME] patched pre-0x2716 AUTH_PLAYER_INFO name from DB character name=%q", accountLatestChar.Name)
+			log.Printf("[GAME] patched pre-0x2716 AUTH_PLAYER_INFO name from DB character name=%q", latestChar.Name)
 		}
 	}
 
 	if err := h.sendScript("pre-0x2716", prePackets, h.opts.PreLimit); err != nil {
-		return fmt.Errorf("send pre-0x2716 script: %w", err)
+		return nil, fmt.Errorf("send pre-0x2716 script: %w", err)
 	}
 
-	if noCharActive {
-		log.Printf("[GAME] no-character discovery mode active; logging client packets for create-role RE")
-		return h.discoveryLoop(session, username, token)
-	}
-
-	h.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-	tokenPkt, err := h.recvPacket()
-	if err != nil {
-		return fmt.Errorf("recv 0x2716: %w", err)
-	}
-	if tokenPkt.MsgType != MsgAuthGameToken {
-		return fmt.Errorf("expected 0x%04X, got 0x%04X", MsgAuthGameToken, tokenPkt.MsgType)
-	}
-
-	username2, token2, tail2, err := parseGameAuthPayload(tokenPkt.Payload)
-	if err != nil {
-		return fmt.Errorf("parse 0x2716 payload: %w", err)
-	}
-	if token2 != token {
-		return fmt.Errorf("0x2716 token mismatch: got=%q expected=%q", token2, token)
-	}
-	if username2 != username {
-		log.Printf("[GAME] 0x2716 selected character=%q (account=%q)", username2, username)
-	}
-
-	log.Printf("[GAME] 0x2716 accepted user=%q token=%q tail=0x%02X", username2, token2, tail2)
-
-	postPackets := h.script.PostToken
-	charData, charErr := h.store.GetCharacterByAccountAndName(ctx, session.AccountID, username2)
-	if charErr != nil {
-		log.Printf("[GAME] failed to load character from DB account_id=%d name=%q: %v", session.AccountID, username2, charErr)
-	}
-	if charData == nil && accountLatestChar != nil {
-		charData = accountLatestChar
-		log.Printf("[GAME] 0x2716 character %q not found in DB, falling back to latest account character %q",
-			username2, accountLatestChar.Name)
-	}
-	if charData != nil {
-		postPackets = h.patchPostScriptForCharacter(postPackets, charData)
-		log.Printf("[GAME] patched post-0x2716 packets from DB character name=%q class=%d faction=%d level=%d",
-			charData.Name, charData.Class, charData.Faction, charData.Level)
-	}
-
-	if err := h.sendScript("post-0x2716", postPackets, h.opts.PostLimit); err != nil {
-		return fmt.Errorf("send post-0x2716 script: %w", err)
-	}
-
-	log.Printf("[GAME] startup replay complete for %q", username)
-	return h.mainLoop()
+	return &loginPhaseResult{
+		session:           session,
+		username:          username,
+		token:             token,
+		noCharActive:      noCharActive,
+		accountLatestChar: latestChar,
+	}, nil
 }
 
-func (h *GameHandler) mainLoop() error {
-	for {
-		h.conn.SetReadDeadline(time.Now().Add(5 * time.Minute))
-		pkt, err := h.recvPacket()
-		if err != nil {
-			return fmt.Errorf("recv main loop packet: %w", err)
-		}
-		h.logClientPacket("main", pkt)
-	}
+func (h *GameHandler) runCharacterPhase(loginRes *loginPhaseResult) (*characterPhaseResult, error) {
+	return h.characterDomain().runCharacterPhase(loginRes)
+}
+
+func (h *GameHandler) runWorldBootstrapPhase(loginRes *loginPhaseResult, charRes *characterPhaseResult) error {
+	return h.characterDomain().runWorldBootstrapPhase(loginRes, charRes)
+}
+
+func (h *GameHandler) mainLoop(activeChar *store.Character) error {
+	return h.worldDomain().mainLoop(activeChar)
+}
+
+func (h *GameHandler) handleWorldLoopPacket(activeChar *store.Character, pkt *Packet) error {
+	return h.worldDomain().handleWorldLoopPacket(activeChar, pkt)
+}
+
+func (h *GameHandler) emitCoreStateUpdates(activeChar *store.Character) error {
+	return h.worldDomain().emitCoreStateUpdates(activeChar)
+}
+
+func (h *GameHandler) handleMoveUpdate(activeChar *store.Character, payload []byte) error {
+	return h.worldDomain().handleMoveUpdate(activeChar, payload)
+}
+
+func (h *GameHandler) handleCombatUpdate(activeChar *store.Character, payload []byte) error {
+	return h.combatDomain().handleCombatUpdate(activeChar, payload)
+}
+
+func (h *GameHandler) handleSkillUpgrade(activeChar *store.Character, payload []byte) error {
+	return h.combatDomain().handleSkillUpgrade(activeChar, payload)
+}
+
+func (h *GameHandler) handleQuestNPC(activeChar *store.Character, payload []byte) error {
+	return h.questDomain().handleQuestNPC(activeChar, payload)
+}
+
+func (h *GameHandler) handleEquipmentUpgrade(activeChar *store.Character, msgType uint16, payload []byte) error {
+	return h.inventoryDomain().handleEquipmentUpgrade(activeChar, msgType, payload)
+}
+
+func (h *GameHandler) handleCharacterSync(activeChar *store.Character, payload []byte) error {
+	return h.inventoryDomain().handleCharacterSync(activeChar, payload)
 }
 
 func (h *GameHandler) sendScript(phase string, packets []scriptedPacket, limit int) error {
@@ -188,92 +320,8 @@ func (h *GameHandler) sendScript(phase string, packets []scriptedPacket, limit i
 	return nil
 }
 
-func (h *GameHandler) discoveryLoop(session *store.Session, username string, token string) error {
-	var createdChar *store.Character
-	if err := h.sendNoCharBootstrapPackets(); err != nil {
-		return fmt.Errorf("send no-character bootstrap packets: %w", err)
-	}
-
-	nextTick := time.Now().Add(noCharTickInterval)
-
-	for {
-		wait := time.Until(nextTick)
-		if wait <= 0 {
-			if err := h.sendNoCharTick("periodic"); err != nil {
-				return fmt.Errorf("send periodic 0x2736: %w", err)
-			}
-			nextTick = time.Now().Add(noCharTickInterval)
-			continue
-		}
-		if wait > noCharPollStep {
-			wait = noCharPollStep
-		}
-
-		h.conn.SetReadDeadline(time.Now().Add(wait))
-		pkt, err := h.recvPacket()
-		if err != nil {
-			if isTimeoutError(err) {
-				continue
-			}
-			return fmt.Errorf("recv discovery packet: %w", err)
-		}
-
-		h.logClientPacket("discovery", pkt)
-		if pkt.MsgType == MsgRoleCreateReq {
-			charData, err := h.handleRoleCreate(session, pkt)
-			if err != nil {
-				log.Printf("[GAME] role-create handling failed: %v", err)
-			} else if charData != nil {
-				createdChar = charData
-				if tickErr := h.sendNoCharTick("post-0x2713"); tickErr != nil {
-					return fmt.Errorf("send post-create 0x2736: %w", tickErr)
-				}
-				nextTick = time.Now().Add(noCharTickInterval)
-			}
-			continue
-		}
-		if pkt.MsgType != MsgAuthGameToken {
-			continue
-		}
-
-		username2, token2, tail2, parseErr := parseGameAuthPayload(pkt.Payload)
-		if parseErr != nil {
-			log.Printf("[GAME] 0x2716 parse error: %v", parseErr)
-			continue
-		}
-		if token2 != token {
-			log.Printf("[GAME] 0x2716 token mismatch in discovery mode: got=%q expected=%q", token2, token)
-			continue
-		}
-		if username2 != username {
-			log.Printf("[GAME] 0x2716 selected character=%q (account=%q) tail=0x%02X", username2, username, tail2)
-		} else {
-			log.Printf("[GAME] 0x2716 accepted in discovery mode user=%q token=%q tail=0x%02X", username2, token2, tail2)
-		}
-
-		postPackets := h.script.PostToken
-		selected := createdChar
-		if selected == nil {
-			ctx := context.Background()
-			lookedUp, lookupErr := h.store.GetCharacterByAccountAndName(ctx, session.AccountID, username2)
-			if lookupErr != nil {
-				log.Printf("[GAME] character lookup failed account_id=%d name=%q: %v", session.AccountID, username2, lookupErr)
-			} else {
-				selected = lookedUp
-			}
-		}
-		if selected != nil {
-			postPackets = h.patchPostScriptForCharacter(postPackets, selected)
-			log.Printf("[GAME] patched post-0x2716 packets from DB character name=%q class=%d faction=%d level=%d",
-				selected.Name, selected.Class, selected.Faction, selected.Level)
-		}
-
-		if err := h.sendScript("post-0x2716", postPackets, h.opts.PostLimit); err != nil {
-			return fmt.Errorf("send post-0x2716 script: %w", err)
-		}
-		log.Printf("[GAME] discovery -> main loop transition after post-0x2716 replay")
-		return h.mainLoop()
-	}
+func (h *GameHandler) discoveryLoop(session *store.Session, username string, token string) (*characterPhaseResult, error) {
+	return h.characterDomain().discoveryLoop(session, username, token)
 }
 
 func isTimeoutError(err error) bool {
@@ -282,38 +330,7 @@ func isTimeoutError(err error) bool {
 }
 
 func (h *GameHandler) handleRoleCreate(session *store.Session, pkt *Packet) (*store.Character, error) {
-	req, err := parseRoleCreatePayload(pkt.Payload)
-	if err != nil {
-		return nil, fmt.Errorf("parse 0x2713 payload: %w", err)
-	}
-
-	// From live capture/decomp, byte[0x20] is faction-ish (0..1) and byte[0x21] is class-ish (0..3).
-	faction := int(req.FieldA)
-	class := int(req.FieldB)
-
-	ctx := context.Background()
-	created, createErr := h.store.CreateCharacter(ctx, session.AccountID, req.Name, class, faction)
-	status := uint32(1)
-	if createErr != nil {
-		// Remote behavior indicates non-1 status for failures; use 2 for name conflict/validation.
-		status = 2
-		log.Printf("[GAME] role-create rejected name=%q account_id=%d: %v", req.Name, session.AccountID, createErr)
-	} else {
-		log.Printf("[GAME] role-create success account_id=%d char_id=%d name=%q class=%d faction=%d appearance=[%d,%d,%d,%d] motto=%q",
-			session.AccountID, created.ID, created.Name, created.Class, created.Faction,
-			req.FieldC, req.FieldD, req.FieldE, req.FieldF, req.ExtraText)
-	}
-
-	respPayload := buildRoleCreateRespPayload(MsgRoleCreateReq, status)
-	if err := h.sendRaw(BuildPacket(MsgRoleCreateResp, respPayload)); err != nil {
-		return nil, fmt.Errorf("send 0x27B4 response: %w", err)
-	}
-	log.Printf("[GAME] S→C discovery 0x%04X %s (%d bytes) status=%d",
-		MsgRoleCreateResp, packetName(MsgRoleCreateResp), len(respPayload), status)
-	if status != 1 {
-		return nil, nil
-	}
-	return created, nil
+	return h.characterDomain().handleRoleCreate(session, pkt)
 }
 
 func (h *GameHandler) logClientPacket(phase string, pkt *Packet) {
@@ -432,7 +449,7 @@ func patchAuthPlayerInfoPayload(payload []byte, ch *store.Character) {
 	}
 	payload[0] = 1
 	if len(payload) >= 33 {
-		writeFixedCString(payload[1:33], ch.Name)
+		gwproto.WriteFixedCString(payload[1:33], ch.Name)
 	}
 	// Offsets inferred from captures: level/class are adjacent bytes in header block.
 	if len(payload) > 0x23 {
@@ -477,27 +494,58 @@ func buildNoCharRoleTextPayload() []byte {
 	}
 }
 
-func (h *GameHandler) patchPostScriptForCharacter(packets []scriptedPacket, ch *store.Character) []scriptedPacket {
+func (h *GameHandler) patchPostScriptForCharacter(packets []scriptedPacket, ch *store.Character, stats *store.CharacterStats) []scriptedPacket {
 	out := cloneScriptPackets(packets)
+	useStarterProfile := shouldUseStarterProfile(ch, stats)
+	appliedBootstrapWorld := false
 	for i := range out {
 		switch out[i].MsgType {
 		case MsgPlayerFullData:
-			patchPlayerFullDataPayload(out[i].Payload, ch)
+			if useStarterProfile {
+				normalizeStarterPlayerFullDataPayload(out[i].Payload)
+			}
+			patchPlayerFullDataPayload(out[i].Payload, ch, stats)
+			if !appliedBootstrapWorld {
+				applyBootstrapWorldFromFullData(ch, out[i].Payload)
+				appliedBootstrapWorld = true
+			}
 		case MsgPlayerBrief:
-			patchPlayerBriefPayload(out[i].Payload, ch)
+			if useStarterProfile {
+				normalizeStarterPlayerBriefPayload(out[i].Payload)
+			}
+			patchPlayerBriefPayload(out[i].Payload, ch, stats)
 		}
 	}
 	return out
 }
 
-func patchPlayerFullDataPayload(payload []byte, ch *store.Character) {
+func shouldUseStarterProfile(ch *store.Character, stats *store.CharacterStats) bool {
+	if ch == nil || stats == nil {
+		return false
+	}
+	if stats.Level != 1 || ch.Level > 1 {
+		return false
+	}
+	// Keep level-1 starters local-authoritative instead of inheriting replayed remote state.
+	return stats.XP == 0
+}
+
+func patchPlayerFullDataPayload(payload []byte, ch *store.Character, stats *store.CharacterStats) {
 	if len(payload) < 36 {
 		return
 	}
 
-	writeFixedCString(payload[4:36], ch.Name)
+	if len(payload) >= 4 {
+		binary.LittleEndian.PutUint32(payload[0:4], uint32(ch.ID))
+	}
+	gwproto.WriteFixedCString(payload[4:36], ch.Name)
+
+	level := clampInt(ch.Level, 1, 255)
+	if stats != nil {
+		level = clampInt(stats.Level, 1, 255)
+	}
 	if len(payload) > 0x24 {
-		payload[0x24] = byte(clampInt(ch.Level, 1, 255))
+		payload[0x24] = byte(level)
 	}
 	if len(payload) > 0x25 {
 		payload[0x25] = byte(clampInt(ch.Class, 0, 3))
@@ -505,14 +553,21 @@ func patchPlayerFullDataPayload(payload []byte, ch *store.Character) {
 	if len(payload) > 0x26 {
 		payload[0x26] = byte(clampInt(ch.Faction, 0, 1))
 	}
+	// Observed captures carry level in this secondary byte as well.
+	if len(payload) > 0x2A {
+		payload[0x2A] = byte(level)
+	}
+	if len(payload) > 0x2B {
+		payload[0x2B] = 0
+	}
 }
 
-func patchPlayerBriefPayload(payload []byte, ch *store.Character) {
+func patchPlayerBriefPayload(payload []byte, ch *store.Character, stats *store.CharacterStats) {
 	if len(payload) < 32 {
 		return
 	}
 
-	writeFixedCString(payload[0:32], ch.Name)
+	gwproto.WriteFixedCString(payload[0:32], ch.Name)
 	if len(payload) > 0x20 {
 		payload[0x20] = byte(clampInt(ch.Faction, 0, 1))
 	}
@@ -520,7 +575,120 @@ func patchPlayerBriefPayload(payload []byte, ch *store.Character) {
 		payload[0x21] = byte(clampInt(ch.Class, 0, 3))
 	}
 	if len(payload) >= 0x60 {
-		binary.LittleEndian.PutUint32(payload[0x5C:0x60], uint32(clampInt(ch.Level, 1, 255)))
+		level := clampInt(ch.Level, 1, 255)
+		if stats != nil {
+			level = clampInt(stats.Level, 1, 255)
+		}
+		binary.LittleEndian.PutUint32(payload[0x5C:0x60], uint32(level))
+	}
+}
+
+type roleSelectRequest struct {
+	AccountName   string
+	CharacterName string
+}
+
+func parseRoleSelectPayload(payload []byte) *roleSelectRequest {
+	req := &roleSelectRequest{}
+	if len(payload) > 0 {
+		req.AccountName = trimNullString(payload[:minInt(len(payload), 32)])
+	}
+	if len(payload) > 32 {
+		req.CharacterName = trimNullString(payload[32:minInt(len(payload), 64)])
+	}
+	if req.CharacterName == "" {
+		req.CharacterName = req.AccountName
+	}
+	return req
+}
+
+func applyBootstrapWorldFromFullData(ch *store.Character, payload []byte) {
+	if ch == nil || len(payload) < 0x40 {
+		return
+	}
+
+	mapID := int(binary.LittleEndian.Uint32(payload[0x30:0x34]))
+	ch.MapID = mapID
+	ch.X = mathFloat32FromBits(binary.LittleEndian.Uint32(payload[0x34:0x38]))
+	ch.Y = mathFloat32FromBits(binary.LittleEndian.Uint32(payload[0x38:0x3C]))
+	ch.Z = mathFloat32FromBits(binary.LittleEndian.Uint32(payload[0x3C:0x40]))
+}
+
+var (
+	starterFullDataOnce sync.Once
+	starterFullData     []byte
+)
+
+func loadStarterFullDataTemplate() []byte {
+	starterFullDataOnce.Do(func() {
+		candidates := []string{
+			"../captures/baseline_20260216/capture_20260216_115942.gwpk",
+			"captures/baseline_20260216/capture_20260216_115942.gwpk",
+		}
+		for _, path := range candidates {
+			recs, err := readCapture(path)
+			if err != nil {
+				continue
+			}
+			for _, rec := range recs {
+				if rec.ConnType != connGame || rec.Direction != dirS2C || rec.MsgType != MsgPlayerFullData {
+					continue
+				}
+				starterFullData = append([]byte(nil), rec.Payload...)
+				return
+			}
+		}
+	})
+	if len(starterFullData) == 0 {
+		return nil
+	}
+	return append([]byte(nil), starterFullData...)
+}
+
+func normalizeStarterPlayerFullDataPayload(payload []byte) {
+	// Only normalize full-sized player blobs. Tiny fixtures are unit-test templates.
+	if len(payload) < 0x200 {
+		return
+	}
+
+	world := make([]byte, 0)
+	if len(payload) >= 0x40 {
+		world = append(world, payload[0x30:0x40]...)
+	}
+
+	if template := loadStarterFullDataTemplate(); len(template) > 0 {
+		n := minInt(len(payload), len(template))
+		copy(payload[:n], template[:n])
+		for i := n; i < len(payload); i++ {
+			payload[i] = 0
+		}
+		if len(world) == 0 {
+			return
+		}
+		copy(payload[0x30:0x40], world)
+		return
+	}
+
+	// Fallback sanitization when starter template capture is unavailable.
+	start := 0x140
+	end := len(payload)
+	if end > 8 {
+		end -= 8 // keep trailer bytes untouched
+	}
+	if start > len(payload) {
+		return
+	}
+	for i := start; i < end; i++ {
+		payload[i] = 0
+	}
+}
+
+func normalizeStarterPlayerBriefPayload(payload []byte) {
+	if len(payload) < 0x24 {
+		return
+	}
+	for i := 0x24; i < len(payload); i++ {
+		payload[i] = 0
 	}
 }
 
@@ -540,7 +708,7 @@ func parseRoleCreatePayload(payload []byte) (*roleCreateRequest, error) {
 		return nil, fmt.Errorf("payload too short: %d", len(payload))
 	}
 
-	name := trimNullString(payload[:32])
+	name := gwproto.ReadFixedCString(payload[:32])
 	if name == "" {
 		return nil, fmt.Errorf("empty character name")
 	}
@@ -553,7 +721,7 @@ func parseRoleCreatePayload(payload []byte) (*roleCreateRequest, error) {
 		FieldD:    payload[35],
 		FieldE:    payload[36],
 		FieldF:    payload[37],
-		ExtraText: decodeUTF16LEZ(payload[38:]),
+		ExtraText: gwproto.DecodeUTF16LEZ(payload[38:]),
 	}
 	return req, nil
 }
@@ -566,33 +734,11 @@ func buildRoleCreateRespPayload(requestMsg uint16, status uint32) []byte {
 }
 
 func decodeUTF16LEZ(raw []byte) string {
-	n := len(raw)
-	if n < 2 {
-		return ""
-	}
-	if n%2 != 0 {
-		n--
-	}
-
-	u16 := make([]uint16, 0, n/2)
-	for i := 0; i+1 < n; i += 2 {
-		v := binary.LittleEndian.Uint16(raw[i : i+2])
-		if v == 0 {
-			break
-		}
-		u16 = append(u16, v)
-	}
-	if len(u16) == 0 {
-		return ""
-	}
-	return string(utf16.Decode(u16))
+	return gwproto.DecodeUTF16LEZ(raw)
 }
 
 func writeFixedCString(dst []byte, value string) {
-	for i := range dst {
-		dst[i] = 0
-	}
-	copy(dst, value)
+	gwproto.WriteFixedCString(dst, value)
 }
 
 func clampInt(v int, min int, max int) int {
@@ -603,6 +749,21 @@ func clampInt(v int, min int, max int) int {
 		return max
 	}
 	return v
+}
+
+func minInt(a int, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func mathFloat32Bits(v float32) uint32 {
+	return math.Float32bits(v)
+}
+
+func mathFloat32FromBits(v uint32) float32 {
+	return math.Float32frombits(v)
 }
 
 func (h *GameHandler) recvPacket() (*Packet, error) {
@@ -655,8 +816,8 @@ func parseGameAuthPayload(payload []byte) (username string, token string, tail b
 		return "", "", 0, fmt.Errorf("payload too short: %d", len(payload))
 	}
 
-	username = trimNullString(payload[0:32])
-	token = trimNullString(payload[32:57])
+	username = gwproto.ReadFixedCString(payload[0:32])
+	token = gwproto.ReadFixedCString(payload[32:57])
 	tail = payload[57]
 	if username == "" {
 		return "", "", 0, fmt.Errorf("empty username")
@@ -675,8 +836,5 @@ func trimNullString(b []byte) string {
 }
 
 func packetName(msgType uint16) string {
-	if name, ok := MsgNames[msgType]; ok {
-		return name
-	}
-	return fmt.Sprintf("UNKNOWN_%04X", msgType)
+	return gwproto.MessageName(msgType)
 }

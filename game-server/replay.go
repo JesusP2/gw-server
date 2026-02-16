@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	captureVersion = 1
+	captureVersion = 2
 	dirC2S         = 0
 	dirS2C         = 1
 	connGame       = 2
@@ -23,6 +23,8 @@ type scriptedPacket struct {
 
 // StartupScript is split around the second client auth message (0x2716).
 // PreToken packets are sent after 0x2710, PostToken packets after 0x2716.
+// PostToken extraction keeps startup S->C packets through LOGIN_COMPLETE and
+// one final S->C burst, then stops at the first subsequent C->S packet.
 type StartupScript struct {
 	PreToken  []scriptedPacket
 	PostToken []scriptedPacket
@@ -44,6 +46,7 @@ func LoadStartupScript(path string) (*StartupScript, error) {
 	script := &StartupScript{}
 	started := false
 	sawGameToken := false
+	sawLoginComplete := false
 
 	for _, rec := range recs {
 		if rec.ConnType != connGame {
@@ -77,8 +80,21 @@ func LoadStartupScript(path string) (*StartupScript, error) {
 				Payload: append([]byte(nil), rec.Payload...),
 			})
 			if rec.MsgType == MsgLoginComplete {
-				break
+				sawLoginComplete = true
 			}
+			continue
+		}
+
+		// Reached the first client world packet after login complete.
+		// Treat that as the end of startup replay extraction.
+		if sawLoginComplete {
+			break
+		}
+
+		// If a new 0x2710 appears before we observe login-complete, current
+		// session is incomplete; stop so the caller can fail clearly.
+		if rec.MsgType == MsgAuthGameLogin {
+			break
 		}
 	}
 
@@ -90,6 +106,9 @@ func LoadStartupScript(path string) (*StartupScript, error) {
 	}
 	if !sawGameToken {
 		return nil, fmt.Errorf("capture missing GAME 0x2716 boundary")
+	}
+	if !sawLoginComplete {
+		return nil, fmt.Errorf("capture missing GAME 0x2715 after 0x2716")
 	}
 
 	return script, nil
@@ -114,21 +133,45 @@ func readCapture(path string) ([]captureRecord, error) {
 	if err := binary.Read(f, binary.LittleEndian, &version); err != nil {
 		return nil, fmt.Errorf("read version: %w", err)
 	}
-	if version != captureVersion {
+	if version != 1 && version != captureVersion {
 		return nil, fmt.Errorf("unsupported capture version %d", version)
 	}
 
 	records := make([]captureRecord, 0, 512)
-	var hdr [16]byte
 	for {
-		if _, err := io.ReadFull(f, hdr[:]); err != nil {
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				break
+		var (
+			direction  byte
+			connType   byte
+			msgType    uint16
+			payloadLen uint32
+		)
+
+		if version == 1 {
+			var hdr [16]byte
+			if _, err := io.ReadFull(f, hdr[:]); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					break
+				}
+				return nil, fmt.Errorf("read v1 record header: %w", err)
 			}
-			return nil, fmt.Errorf("read record header: %w", err)
+			direction = hdr[8]
+			connType = hdr[9]
+			msgType = binary.LittleEndian.Uint16(hdr[10:12])
+			payloadLen = binary.LittleEndian.Uint32(hdr[12:16])
+		} else {
+			var hdr [20]byte
+			if _, err := io.ReadFull(f, hdr[:]); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					break
+				}
+				return nil, fmt.Errorf("read v2 record header: %w", err)
+			}
+			direction = hdr[8]
+			connType = hdr[9]
+			msgType = binary.LittleEndian.Uint16(hdr[12:14])
+			payloadLen = binary.LittleEndian.Uint32(hdr[16:20])
 		}
 
-		payloadLen := binary.LittleEndian.Uint32(hdr[12:16])
 		payload := make([]byte, payloadLen)
 		if payloadLen > 0 {
 			if _, err := io.ReadFull(f, payload); err != nil {
@@ -137,9 +180,9 @@ func readCapture(path string) ([]captureRecord, error) {
 		}
 
 		records = append(records, captureRecord{
-			Direction: hdr[8],
-			ConnType:  hdr[9],
-			MsgType:   binary.LittleEndian.Uint16(hdr[10:12]),
+			Direction: direction,
+			ConnType:  connType,
+			MsgType:   msgType,
 			Payload:   payload,
 		})
 	}

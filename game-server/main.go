@@ -17,11 +17,8 @@ func main() {
 	port := flag.Int("port", 31333, "Game server port")
 	dbPath := flag.String("db", "../auth/godswar.db", "SQLite database path shared with auth server")
 	startupCapture := flag.String("startup-capture", "", "Path to proxy .gwpk capture file used for startup replay")
-	preLimit := flag.Int("pre-limit", 0, "If >0, send only first N pre-0x2716 script packets")
-	postLimit := flag.Int("post-limit", 0, "If >0, send only first N post-0x2716 script packets")
-	sendDelayMS := flag.Int("send-delay-ms", 0, "If >0, delay this many ms between replay packets")
 	noCharFaction := flag.Int("no-char-faction", 0, "Faction byte used by no-character AUTH_PLAYER_INFO (0=Sparta, 1=Athens)")
-	dumpBytes := flag.Int("dump-bytes", 0, "If >0, hex-dump up to this many bytes for selected inbound packets")
+	idleTimeoutSec := flag.Int("idle-timeout-sec", 300, "World-loop idle timeout in seconds")
 	flag.Parse()
 
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
@@ -46,11 +43,8 @@ func main() {
 	}
 
 	opts := HandlerOptions{
-		PreLimit:         *preLimit,
-		PostLimit:        *postLimit,
-		SendDelay:        time.Duration(*sendDelayMS) * time.Millisecond,
-		NoCharFaction:    faction,
-		DumpPayloadBytes: *dumpBytes,
+		NoCharFaction: faction,
+		IdleTimeout:   time.Duration(*idleTimeoutSec) * time.Second,
 	}
 
 	addr := fmt.Sprintf("%s:%d", *listen, *port)
@@ -70,13 +64,8 @@ func main() {
 		fmt.Printf("  Startup Replay: %s\n", *startupCapture)
 	}
 	fmt.Printf("  Script Packets: pre-0x2716=%d post-0x2716=%d\n", len(script.PreToken), len(script.PostToken))
-	if opts.PreLimit > 0 || opts.PostLimit > 0 || opts.SendDelay > 0 {
-		fmt.Printf("  Replay Opts:    pre-limit=%d post-limit=%d delay=%s\n", opts.PreLimit, opts.PostLimit, opts.SendDelay)
-	}
 	fmt.Printf("  Mode:           auto character routing (no-char faction=%d)\n", opts.NoCharFaction)
-	if opts.DumpPayloadBytes > 0 {
-		fmt.Printf("  Dump Bytes:     %d\n", opts.DumpPayloadBytes)
-	}
+	fmt.Printf("  Idle Timeout:   %s\n", opts.IdleTimeout)
 	fmt.Println("==============================================")
 	log.Printf("Game server listening on %s", addr)
 

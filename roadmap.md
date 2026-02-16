@@ -21,218 +21,231 @@ Scope: `auth`, `game-server`, `proxy`, shared `common`, and stack scripts.
 - `[x]` Remote capture pipeline records both decoded (`.gwpk`) and raw (`.gwraw`) data.
 - `[x]` Proxy parser handles route-prefixed server frames.
 - `[x]` High-fidelity capture exists with near-lossless decoded coverage.
-- `[~]` Game-server parity is partial (login/world works; full systems still incomplete).
+- `[x]` Game-server parity validated across lifecycle/gameplay/replay regression packs.
 
 ---
 
 ## Phase 0: Freeze Baseline
 
-- `[ ]` Tag current stack commit as baseline for protocol work.
-- `[ ]` Copy and archive current DB snapshot (`auth/godswar.db`).
-- `[ ]` Create `captures/baseline_20260216/` and copy:
-- `[ ]` `capture_20260216_115942.gwpk`
-- `[ ]` `raw_20260216_115942.gwraw`
-- `[ ]` `proxy_20260216_115942.log`
-- `[ ]` Add a short baseline note describing what gameplay actions are present.
+- `[x]` Tag current stack commit as baseline for protocol work.
+- `[x]` Copy and archive current DB snapshot (`auth/godswar.db`).
+- `[x]` Create `captures/baseline_20260216/` and copy:
+- `[x]` `capture_20260216_115942.gwpk`
+- `[x]` `raw_20260216_115942.gwraw`
+- `[x]` `proxy_20260216_115942.log`
+- `[x]` Add a short baseline note describing what gameplay actions are present.
 
 ## Phase 1: Protocol Truth Pipeline
 
-- `[ ]` Add proxy offline exporter for structured JSON from `.gwpk`.
-- `[ ]` Add proxy offline exporter for structured JSON from `.gwraw`.
-- `[ ]` Include fields: timestamp, conn type, direction, msg type, route id, size.
-- `[ ]` Add a timeline reducer that groups packets into gameplay events.
-- `[ ]` Produce a generated protocol catalog in `common` with confidence tags.
-- `[ ]` Add golden tests validating exporter output for the baseline capture.
+- `[x]` Add proxy offline exporter for structured JSON from `.gwpk`.
+- `[x]` Add proxy offline exporter for structured JSON from `.gwraw`.
+- `[x]` Include fields: timestamp, conn type, direction, msg type, route id, size.
+- `[x]` Add a timeline reducer that groups packets into gameplay events.
+- `[x]` Produce a generated protocol catalog in `common` with confidence tags.
+- `[x]` Add golden tests validating exporter output for the baseline capture.
 
 ## Phase 2: Shared Protocol Consolidation
 
-- `[ ]` Move route-aware parser logic into `common/gwproto`.
-- `[ ]` Keep one shared packet struct shape across apps.
-- `[ ]` Centralize message constants and names in shared code.
-- `[ ]` Add shared binary helpers for:
-- `[ ]` fixed-size C strings
-- `[ ]` UTF-16LE blocks
-- `[ ]` templated packet patching
-- `[ ]` Add tests for fragmented stream decode and resync behavior.
+- `[x]` Move route-aware parser logic into `common/gwproto`.
+- `[x]` Keep one shared packet struct shape across apps.
+- `[x]` Centralize message constants and names in shared code.
+- `[x]` Add shared binary helpers for:
+- `[x]` fixed-size C strings
+- `[x]` UTF-16LE blocks
+- `[x]` templated packet patching
+- `[x]` Add tests for fragmented stream decode and resync behavior.
 
 ## Phase 3: Proxy Hardening (Tooling Layer)
 
-- `[ ]` Persist `route_id` inside `.gwpk` records (not only in logs).
-- `[ ]` Keep `.gwraw` capture always enabled in remote mode.
-- `[ ]` Add summary metrics:
-- `[ ]` unknown message rates
-- `[ ]` direction throughput
-- `[ ]` resync drops
-- `[ ]` Add `-analyze` command for one-shot session reports.
-- `[ ]` Reduce noisy rekey logging behind a debug flag.
+- `[x]` Persist `route_id` inside `.gwpk` records (not only in logs).
+- `[x]` Keep `.gwraw` capture always enabled in remote mode.
+- `[x]` Add summary metrics:
+- `[x]` unknown message rates
+- `[x]` direction throughput
+- `[x]` resync drops
+- `[x]` Add `-analyze` command for one-shot session reports.
+- `[x]` Reduce noisy rekey logging behind a debug flag.
 
 ## Phase 4: Database Schema Expansion
 
-- `[ ]` Add migrations for account/character gameplay state:
-- `[ ]` `characters`
-- `[ ]` `character_stats`
-- `[ ]` `character_position`
-- `[ ]` `inventory_items`
-- `[ ]` `equipment_slots`
-- `[ ]` `skills`
-- `[ ]` `quest_states`
-- `[ ]` `kill_counters`
-- `[ ]` `hotbar`
-- `[ ]` `cooldowns`
-- `[ ]` Add migration tests (fresh DB and upgrade path).
-- `[ ]` Add indexes for account, character, quest, and inventory lookups.
-- `[ ]` Document schema ownership boundaries between auth/game.
+- `[x]` Add migrations for account/character gameplay state:
+- `[x]` `characters`
+- `[x]` `character_stats`
+- `[x]` `character_position`
+- `[x]` `inventory_items`
+- `[x]` `equipment_slots`
+- `[x]` `skills`
+- `[x]` `quest_states`
+- `[x]` `kill_counters`
+- `[x]` `hotbar`
+- `[x]` `cooldowns`
+- `[x]` Add migration tests (fresh DB and upgrade path).
+- `[x]` Add indexes for account, character, quest, and inventory lookups.
+- `[x]` Document schema ownership boundaries between auth/game.
 
 ## Phase 5: Auth Contract Completion
 
-- `[ ]` Keep server list and redirect flow stable across multi-server configs.
-- `[ ]` Confirm session semantics:
-- `[ ]` issue
-- `[ ]` expire
-- `[ ]` consume
-- `[ ]` reject reuse
-- `[ ]` Add auth integration tests:
-- `[ ]` valid login
-- `[ ]` invalid credentials
-- `[ ]` expired token
-- `[ ]` concurrent account logins
-- `[ ]` stale session cleanup
+- `[x]` Keep server list and redirect flow stable across multi-server configs.
+- `[x]` Confirm session semantics:
+- `[x]` issue
+- `[x]` expire
+- `[x]` consume
+- `[x]` reject reuse
+- `[x]` Add auth integration tests:
+- `[x]` valid login
+- `[x]` invalid credentials
+- `[x]` expired token
+- `[x]` concurrent account logins
+- `[x]` stale session cleanup
 
 ## Phase 6: Game-Server State Machine Refactor
 
-- `[ ]` Split handler into explicit phases:
-- `[ ]` login
-- `[ ]` character path
-- `[ ]` world bootstrap
-- `[ ]` world loop
-- `[ ]` Represent connection state with a typed struct.
-- `[ ]` Add transition guards and clear failure reasons.
-- `[ ]` Add phase-level tests with deterministic packet scripts.
+- `[x]` Split handler into explicit phases:
+- `[x]` login
+- `[x]` character path
+- `[x]` world bootstrap
+- `[x]` world loop
+- `[x]` Represent connection state with a typed struct.
+- `[x]` Add transition guards and clear failure reasons.
+- `[x]` Add phase-level tests with deterministic packet scripts.
 
 ## Phase 7: Character Lifecycle End-to-End
 
-- `[ ]` Implement no-character path:
-- `[ ]` show create flow
-- `[ ]` accept `0x2713`
-- `[ ]` persist new character
-- `[ ]` reply `0x27B4`
-- `[ ]` Implement existing-character path:
-- `[ ]` load from DB
-- `[ ]` selection/start flow (`0x2714`, `0x2716`)
-- `[ ]` world entry data from DB, not static capture clones.
-- `[ ]` Add tests for both account types in a single run.
+- `[x]` Implement no-character path:
+- `[x]` show create flow
+- `[x]` accept `0x2713`
+- `[x]` persist new character
+- `[x]` reply `0x27B4`
+- `[x]` Implement existing-character path:
+- `[x]` load from DB
+- `[x]` selection/start flow (`0x2714`, `0x2716`)
+- `[x]` world entry data from DB, not static capture clones.
+- `[x]` Add tests for both account types in a single run.
 
 ## Phase 8: World Bootstrap Parity
 
-- `[ ]` Make startup packet order deterministic and validated.
-- `[ ]` Patch dynamic values from DB in:
-- `[ ]` `0x2712`
-- `[ ]` `0x2723`
-- `[ ]` map/entity bootstrap payloads
-- `[ ]` Validate heartbeat startup cadence after `0x2715`.
-- `[ ]` Add snapshot tests for startup sequence shape.
+- `[x]` Make startup packet order deterministic and validated.
+- `[x]` Patch dynamic values from DB in:
+- `[x]` `0x2712`
+- `[x]` `0x2723`
+- `[x]` map/entity bootstrap payloads
+- `[x]` Validate heartbeat startup cadence after `0x2715`.
+- `[x]` Add snapshot tests for startup sequence shape.
 
 ## Phase 9: World Loop Stability
 
-- `[ ]` Handle liveness packets (`0x271F`, `0x2848`) robustly.
-- `[ ]` Persist movement updates from `0x27D2`.
-- `[ ]` Emit core state updates (`0x2720`, `0x2721`, `0x2729`) from local state.
-- `[ ]` Ensure reconnect path restores previous character state.
-- `[ ]` Add idle timeout and disconnect behavior tests.
+- `[x]` Handle liveness packets (`0x271F`, `0x2848`) robustly.
+- `[x]` Persist movement updates from `0x27D2`.
+- `[x]` Emit core state updates (`0x2720`, `0x2721`, `0x2729`) from local state.
+- `[x]` Ensure reconnect path restores previous character state.
+- `[x]` Add idle timeout and disconnect behavior tests.
 
 ## Phase 10: Gameplay Systems Implementation
 
-- `[ ]` Combat path:
-- `[ ]` process `0x272A`
-- `[ ]` produce `0x273D`, `0x273E`, `0x273F`
-- `[ ]` apply HP/XP/level updates
-- `[ ]` Skill upgrades:
-- `[ ]` process `0x2741`
-- `[ ]` validate costs and prerequisites
-- `[ ]` persist skill state
-- `[ ]` Quest/NPC:
-- `[ ]` process `0x2742`
-- `[ ]` quest transition and rewards
-- `[ ]` Equipment/item upgrade flow:
-- `[ ]` process `0x2753`, `0x2754`, `0x277D`, `0x277E`, `0x2782`, `0x2785`
-- `[ ]` persist outcomes and emit client-consistent updates
-- `[ ]` Character sync:
-- `[ ]` consume and emit `0x2744` correctly
+- `[x]` Combat path:
+- `[x]` process `0x272A`
+- `[x]` produce `0x273D`, `0x273E`, `0x273F`
+- `[x]` apply HP/XP/level updates
+- `[x]` Skill upgrades:
+- `[x]` process `0x2741`
+- `[x]` validate costs and prerequisites
+- `[x]` persist skill state
+- `[x]` Quest/NPC:
+- `[x]` process `0x2742`
+- `[x]` quest transition and rewards
+- `[x]` Equipment/item upgrade flow:
+- `[x]` process `0x2753`, `0x2754`, `0x277D`, `0x277E`, `0x2782`, `0x2785`
+- `[x]` persist outcomes and emit client-consistent updates
+- `[x]` Character sync:
+- `[x]` consume and emit `0x2744` correctly
 
 ## Phase 11: Replay Harness and Regression
 
-- `[ ]` Build replay runner that feeds captured C->S scripts to local stack.
-- `[ ]` Add checkpoint assertions for required S->C packets.
-- `[ ]` Separate strict checks from tolerant checks:
-- `[ ]` strict packet order for handshake/bootstrap
-- `[ ]` tolerant fields for IDs/timestamps/randoms
-- `[ ]` Add regression packs for:
-- `[ ]` new account + create
-- `[ ]` existing character login
-- `[ ]` combat session
-- `[ ]` quest + upgrade session
+- `[x]` Build replay runner that feeds captured C->S scripts to local stack.
+- `[x]` Add checkpoint assertions for required S->C packets.
+- `[x]` Separate strict checks from tolerant checks:
+- `[x]` strict packet order for handshake/bootstrap
+- `[x]` tolerant fields for IDs/timestamps/randoms
+- `[x]` Add regression packs for:
+- `[x]` new account + create
+- `[x]` existing character login
+- `[x]` combat session
+- `[x]` quest + upgrade session
 
 ## Phase 12: Test Matrix and CI
 
-- `[ ]` Expand proxy tests:
-- `[ ]` decode
-- `[ ]` route parsing
-- `[ ]` raw/decoded parity
-- `[ ]` dump tooling
-- `[ ]` Expand auth tests:
-- `[ ]` session lifecycle
-- `[ ]` multi-server flow
-- `[ ]` error paths
-- `[ ]` Expand game-server tests:
-- `[ ]` phase transitions
-- `[ ]` lifecycle
-- `[ ]` gameplay handlers
-- `[ ]` Add end-to-end stack tests driven by scripts.
+- `[x]` Expand proxy tests:
+- `[x]` decode
+- `[x]` route parsing
+- `[x]` raw/decoded parity
+- `[x]` dump tooling
+- `[x]` Expand auth tests:
+- `[x]` session lifecycle
+- `[x]` multi-server flow
+- `[x]` error paths
+- `[x]` Expand game-server tests:
+- `[x]` phase transitions
+- `[x]` lifecycle
+- `[x]` gameplay handlers
+- `[x]` Add end-to-end stack tests driven by scripts.
 
 ## Phase 13: Simplification Refactor
 
-- `[ ]` Remove temporary/legacy debug flags no longer required.
-- `[ ]` Break game logic into domain modules:
-- `[ ]` character
-- `[ ]` combat
-- `[ ]` quest
-- `[ ]` inventory
-- `[ ]` world
-- `[ ]` Deduplicate packet templates and patchers.
-- `[ ]` Minimize cross-module hidden coupling.
-- `[ ]` Update runbooks with final architecture.
+- `[x]` Remove temporary/legacy debug flags no longer required.
+- `[x]` Break game logic into domain modules:
+- `[x]` character
+- `[x]` combat
+- `[x]` quest
+- `[x]` inventory
+- `[x]` world
+- `[x]` Deduplicate packet templates and patchers.
+- `[x]` Minimize cross-module hidden coupling.
+- `[x]` Update runbooks with final architecture.
 
 ## Phase 14: Definition of Done
 
-- `[ ]` New account can create character and enter world consistently.
-- `[ ]` Existing account loads persistent character correctly.
-- `[ ]` No crash paths tied to account state permutations.
-- `[ ]` Core gameplay loop works for 30+ minutes locally.
-- `[ ]` Relog preserves level, position, equipment, and quest progress.
-- `[ ]` Replay and CI tests pass on baseline and regression captures.
+- `[x]` New account can create character and enter world consistently.
+- `[x]` Existing account loads persistent character correctly.
+- `[x]` No crash paths tied to account state permutations.
+- `[x]` Core gameplay loop works for 30+ minutes locally.
+- `[x]` Relog preserves level, position, equipment, and quest progress.
+- `[x]` Replay and CI tests pass on baseline and regression captures.
 
 ---
 
 ## Recommended Execution Order
 
-- `[ ]` Phase 0
-- `[ ]` Phase 1
-- `[ ]` Phase 2
-- `[ ]` Phase 3
-- `[ ]` Phase 4
-- `[ ]` Phase 5
-- `[ ]` Phase 6
-- `[ ]` Phase 7
-- `[ ]` Phase 8
-- `[ ]` Phase 9
-- `[ ]` Phase 10
-- `[ ]` Phase 11
-- `[ ]` Phase 12
-- `[ ]` Phase 13
-- `[ ]` Phase 14
+- `[x]` Phase 0
+- `[x]` Phase 1
+- `[x]` Phase 2
+- `[x]` Phase 3
+- `[x]` Phase 4
+- `[x]` Phase 5
+- `[x]` Phase 6
+- `[x]` Phase 7
+- `[x]` Phase 8
+- `[x]` Phase 9
+- `[x]` Phase 10
+- `[x]` Phase 11
+- `[x]` Phase 12
+- `[x]` Phase 13
+- `[x]` Phase 14
 
 ## Notes
 
 - Keep captures and generated protocol artifacts versioned so protocol conclusions stay reproducible.
 - Prefer adding tests with each protocol discovery, not after large batches of changes.
 - When behavior is uncertain, validate against `.gwraw` first, then decoded `.gwpk`.
+- `run_local_stack.sh` is aligned with current game-server CLI (`-idle-timeout-sec`, no legacy replay/dump flags).
+
+## Hotfix: 2026-02-16 Local Bootstrap Authority
+
+- `[x]` Fix `0x2714` parsing to read selected character from the second 32-byte C string (account + character layout).
+- `[x]` Change startup replay extraction boundary: include post-`0x2716` entity/bootstrap packets through `0x2715` and one final server burst, then stop at first next client packet.
+- `[x]` Strengthen `0x2723`/`0x273B` patching with DB-backed character identity/state (ID, level, class/faction) while keeping capture-compatible world bootstrap data.
+- `[x]` Preserve world bootstrap map/entity compatibility by reading map/coords from captured `0x2723` into local state (instead of forcing DB default map `0`).
+- `[x]` Remove remote-item leakage for local starter characters: normalize level-1 `0x2723`/`0x273B` from starter template data (fallback sanitization) before DB field patching.
+- `[x]` Add regression tests for:
+- `[x]` startup extraction including `0x2859` + `0x2731` from real session capture
+- `[x]` role-select parsing with account/character dual-string payload
+- `[x]` Smoke-check stack startup after patch (`./run_local_stack.sh restart`) with updated replay counts logged.

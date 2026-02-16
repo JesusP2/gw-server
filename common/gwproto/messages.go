@@ -1,0 +1,282 @@
+package gwproto
+
+import "fmt"
+
+const (
+	MsgAuthLoginReq     uint16 = 0x0001
+	MsgAuthAck          uint16 = 0x0003
+	MsgAuthLoginData    uint16 = 0x0004
+	MsgAuthSessionReq   uint16 = 0x0006
+	MsgAuthServerInfo   uint16 = 0x0007
+	MsgAuthGameLogin    uint16 = 0x2710
+	MsgAuthGameRedirect uint16 = 0x2711
+	MsgAuthPlayerInfo   uint16 = 0x2712
+	MsgRoleCreateReq    uint16 = 0x2713
+	MsgRoleSelectReq    uint16 = 0x2714
+	MsgLoginComplete    uint16 = 0x2715
+	MsgAuthGameToken    uint16 = 0x2716
+	MsgAuthServerName   uint16 = 0x2718
+	MsgHeartbeatTick    uint16 = 0x271F
+	MsgPlayerFullData   uint16 = 0x2723
+	MsgCombatUpdate     uint16 = 0x272A
+	MsgRoleSelectText   uint16 = 0x2733
+	MsgRoleSelectTick   uint16 = 0x2736
+	MsgSkillUpgrade     uint16 = 0x2741
+	MsgQuestNPC         uint16 = 0x2742
+	MsgCharacterSync    uint16 = 0x2744
+	MsgEquipUpgrade1    uint16 = 0x2753
+	MsgEquipUpgrade2    uint16 = 0x2754
+	MsgEquipUpgrade3    uint16 = 0x277D
+	MsgEquipUpgrade4    uint16 = 0x277E
+	MsgEquipUpgrade5    uint16 = 0x2782
+	MsgEquipUpgrade6    uint16 = 0x2785
+	MsgHeartbeatAlt     uint16 = 0x2848
+	MsgRoleCreateResp   uint16 = 0x27B4
+)
+
+// MsgNames maps message type IDs to human-readable names.
+// Sourced from message_protocol.md, symbols_messages.txt, and live traffic analysis.
+var MsgNames = map[uint16]string{
+	// Auth protocol (observed from live traffic on port 5999)
+	0x0001: "AUTH_LOGIN_REQ",   // C->S: auth request
+	0x0003: "AUTH_ACK",         // S->C: auth acknowledgement
+	0x0004: "AUTH_LOGIN_DATA",  // C->S: login data
+	0x0006: "AUTH_SESSION_REQ", // C->S: session request with token
+	0x0007: "AUTH_SERVER_INFO", // S->C: server details
+
+	// Auth protocol - game-range IDs used during auth
+	0x2710: "AUTH_GAME_LOGIN",    // C->S: username + session token to game server
+	0x2711: "AUTH_GAME_REDIRECT", // S->C: game server IP + port + session token
+	0x2712: "AUTH_PLAYER_INFO",   // S->C: player name + stats summary
+	0x2713: "MSG_ROLE_CREATE_REQ",
+	0x2714: "MSG_ROLE_SELECT_REQ",
+	0x2715: "AUTH_UNKNOWN_2715",
+	0x2716: "AUTH_GAME_TOKEN", // C->S: username + session token (game verify)
+	0x2717: "AUTH_UNKNOWN_2717",
+	0x2718: "AUTH_SERVER_NAME",
+
+	// Main dispatch - handshake / login / core
+	0x271C: "MSG_INVITER_TIP",
+	0x271E: "MSG_INVITER_CHECK",
+	0x271F: "MSG_HEARTBEAT_TICK", // C->S keepalive every ~2sec
+	0x2720: "MSG_CORE_STATE_2720",
+	0x2721: "MSG_CORE_STATE_2721",
+	0x2723: "MSG_PLAYER_FULL_DATA", // S->C: full character state
+	0x2725: "MSG_UNKNOWN_2725",
+	0x2729: "MSG_ENTITY_STATE",
+	0x272A: "MSG_COMBAT_UPDATE",
+	0x272B: "MSG_PLAYER_FULL_SYNC",
+	0x272D: "MSG_ENTITY_DATA",
+	0x272F: "MSG_PLAYER_ID",
+	0x2730: "MSG_PASSWORD_UPDATE",
+	0x2731: "MSG_NPC_ENTITY_DATA",
+	0x2732: "MSG_CHARACTER_STATS",
+	0x2733: "MSG_UNKNOWN_2733",
+	0x2735: "MSG_UNKNOWN_2735",
+	0x2736: "MSG_ROLE_SELECT_TICK",
+	0x2738: "MSG_SKILL",
+	0x2739: "MSG_ACTIVESKILL_INFO",
+	0x273A: "MSG_PASSIVESKILL_INFO",
+	0x273B: "MSG_UNKNOWN_273B",
+	0x273C: "MSG_EFFECT",
+	0x273D: "MSG_MAGIC_DAMAGE",
+	0x273E: "MSG_MAGIC_PERFORM",
+	0x273F: "MSG_MAGIC_CLUSTER_DAMAGE",
+	0x2740: "MSG_LEARN",
+	0x2741: "MSG_SKILL_UPGRADE",
+	0x2742: "MSG_QUEST_NPC",
+	0x2743: "MSG_COMPLEX_HANDLER",
+	0x2744: "MSG_CHARACTER_DATA",
+	0x2745: "MSG_UNKNOWN_2745",
+	0x2746: "MSG_UNKNOWN_2746",
+	0x2747: "MSG_UNKNOWN_2747",
+	0x2748: "MSG_UNKNOWN_2748",
+	0x2749: "MSG_UNKNOWN_2749",
+	0x274A: "MSG_UNKNOWN_274A",
+	0x274B: "MSG_UNKNOWN_274B",
+	0x274C: "MSG_UNKNOWN_274C",
+	0x274D: "MSG_UNKNOWN_274D",
+	0x274E: "MSG_UNKNOWN_274E",
+	0x274F: "MSG_UNKNOWN_274F",
+	0x2751: "MSG_UNKNOWN_2751",
+	0x2752: "MSG_UNKNOWN_2752",
+	0x2753: "MSG_UNKNOWN_2753",
+	0x2754: "MSG_UNKNOWN_2754",
+	0x2756: "MSG_UNKNOWN_2756",
+	0x2757: "MSG_UNKNOWN_2757",
+	0x2758: "MSG_UNKNOWN_2758",
+	0x2759: "MSG_UNKNOWN_2759",
+	0x275A: "MSG_UNKNOWN_275A",
+	0x275B: "MSG_UNKNOWN_275B",
+	0x275C: "MSG_UNKNOWN_275C",
+	0x275D: "MSG_UNKNOWN_275D",
+	0x275E: "MSG_UNKNOWN_275E",
+	0x275F: "MSG_UNKNOWN_275F",
+	0x2760: "MSG_UNKNOWN_2760",
+	0x2761: "MSG_UNKNOWN_2761",
+	0x2762: "MSG_UNKNOWN_2762",
+	0x2763: "MSG_UNKNOWN_2763",
+	0x2764: "MSG_UNKNOWN_2764",
+	0x2765: "MSG_UNKNOWN_2765",
+	0x2766: "MSG_UNKNOWN_2766",
+	0x2767: "MSG_UNKNOWN_2767",
+	0x2768: "MSG_UNKNOWN_2768",
+	0x2769: "MSG_UNKNOWN_2769",
+	0x276A: "MSG_UNKNOWN_276A",
+	0x276C: "MSG_UNKNOWN_276C",
+	0x276D: "MSG_UNKNOWN_276D",
+	0x276E: "MSG_UNKNOWN_276E",
+	0x276F: "MSG_UNKNOWN_276F",
+	0x2770: "MSG_UNKNOWN_2770",
+	0x2778: "MSG_UNKNOWN_2778",
+	0x2779: "MSG_UNKNOWN_2779",
+	0x277A: "MSG_UNKNOWN_277A",
+	0x277C: "MSG_UNKNOWN_277C",
+	0x277D: "MSG_UNKNOWN_277D",
+	0x277E: "MSG_UNKNOWN_277E",
+	0x2780: "MSG_UNKNOWN_2780",
+	0x2781: "MSG_UNKNOWN_2781",
+	0x2782: "MSG_UNKNOWN_2782",
+	0x2783: "MSG_UNKNOWN_2783",
+	0x2784: "MSG_UNKNOWN_2784",
+	0x2785: "MSG_UNKNOWN_2785",
+	0x2788: "MSG_UNKNOWN_2788",
+	0x2789: "MSG_UNKNOWN_2789",
+	0x278A: "MSG_UNKNOWN_278A",
+	0x278B: "MSG_TEAM_INVITE",
+	0x278C: "MSG_TEAM_REQUEST",
+	0x278D: "MSG_TEAMINFO",
+	0x278F: "MSG_TEAM_DELETE",
+	0x2793: "MSG_TEAM_TIP",
+	0x2795: "MSG_TEAM_REFLASH",
+	0x2796: "MSG_TEAM_DESTROY",
+	0x27A0: "MSG_UNKNOWN_27A0",
+	0x27A9: "MSG_UNKNOWN_27A9",
+	0x27B4: "MSG_ROLE_CREATE_RESP",
+	0x27B5: "MSG_SKILLPOINT_UPGRADE",
+	0x27B6: "MSG_SYN_GAMEDATA",
+	0x27B7: "MSG_STATUS",
+	0x27BA: "MSG_UNKNOWN_27BA",
+	0x27BB: "MSG_SKILL_INTERRUPT",
+	0x27C2: "MSG_UNKNOWN_27C2",
+	0x27C3: "MSG_UNKNOWN_27C3",
+	0x27C4: "MSG_UNKNOWN_27C4",
+	0x27C5: "MSG_UNKNOWN_27C5",
+	0x27C6: "MSG_UNKNOWN_27C6",
+	0x27C8: "MSG_UNKNOWN_27C8",
+	0x27C9: "MSG_UNKNOWN_27C9",
+	0x27CA: "MSG_UNKNOWN_27CA",
+	0x27CB: "MSG_UNKNOWN_27CB",
+	0x27CC: "MSG_UNKNOWN_27CC",
+	0x27CD: "MSG_UNKNOWN_27CD",
+	0x27CF: "MSG_TARGETINFO",
+	0x27D2: "MSG_MOVE_UPDATE",
+	0x27D3: "MSG_UNKNOWN_27D3",
+	0x27D4: "MSG_UNKNOWN_27D4",
+	0x27D5: "MSG_UNKNOWN_27D5",
+	0x27D6: "MSG_UNKNOWN_27D6",
+	0x27D7: "MSG_GUILD_NAME",
+	0x27D8: "MSG_UNKNOWN_27D8",
+	0x27D9: "MSG_UNKNOWN_27D9",
+	0x27DA: "MSG_UNKNOWN_27DA",
+	0x27DB: "MSG_UNKNOWN_27DB",
+	0x27DC: "MSG_UNKNOWN_27DC",
+	0x27DD: "MSG_UNKNOWN_27DD",
+	0x27DE: "MSG_UNKNOWN_27DE",
+	0x27E8: "MSG_REPETITION_NOTICE",
+	0x27EA: "MSG_REPETITION_REFLASH",
+	0x27EC: "MSG_REPETITION_LEADER_CHECK",
+	0x27EE: "MSG_REPETITION_CODE",
+	0x27EF: "MSG_REPETITION_QUE_INFO",
+	0x27F0: "MSG_REPETITION_INVITE_OK",
+	0x27F1: "MSG_REPETITION_SEPARATE",
+	0x27F2: "MSG_REPETITION_PLAYER_RETURN",
+	0x27F3: "MSG_REPETITION_RESULT",
+	0x27F5: "MSG_REPETITION_FIGHT_INFO",
+	0x27F6: "MSG_REPETITION_REWARD",
+	0x27F7: "MSG_REPETITION_RESET",
+	0x27F8: "MSG_REPETITION_SYN",
+	0x27F9: "MSG_REPETITION_INVITE_OK2",
+	0x27FA: "MSG_PRENTICE",
+	0x27FB: "MSG_PRENTICELIST",
+	0x27FC: "MSG_PRENITCE_TIP",
+	0x27FD: "MSG_GUILD_RANGE",
+	0x2808: "MSG_UNKNOWN_2808",
+	0x2839: "MSG_GUILD_DATA",
+	0x283B: "MSG_FACTIONBUILDINGLIST",
+	0x283C: "MSG_FACTIONBUILDING",
+	0x283D: "MSG_FACTIONBUILDING_TIP",
+	0x2840: "MSG_PET_1",
+	0x2841: "MSG_PET_2",
+	0x2842: "MSG_PET_3",
+	0x2843: "MSG_PET_4",
+	0x2844: "MSG_UI_DATA",
+	0x2847: "MSG_UNKNOWN_2847",
+	0x2848: "MSG_HEARTBEAT",
+	0x2849: "MSG_INSTANCE_GROUP",
+	0x284A: "MSG_MARRIAGE",
+	0x284B: "MSG_SYN_MARRIAGE",
+	0x284C: "MSG_UNKNOWN_284C",
+	0x284D: "MSG_UNKNOWN_284D",
+	0x284E: "MSG_UNKNOWN_284E",
+	0x284F: "MSG_UNKNOWN_284F",
+	0x2851: "MSG_CHANGE_CLASS",
+	0x2852: "MSG_ENTITY_ATTR",
+	0x2853: "MSG_TIME_PRIZE",
+	0x2854: "MSG_TIME_PRIZE_RETURN",
+	0x2855: "MSG_OFFLINE_PRIZE",
+	0x2856: "MSG_PRIZE_1",
+	0x2857: "MSG_PRIZE_2",
+	0x2859: "MSG_OPEN_VIEWMAP_ID",
+	0x285A: "MSG_UNKNOWN_285A",
+	0x285B: "MSG_UNKNOWN_285B",
+	0x285E: "MSG_ENTITY_UPDATE_1",
+	0x285F: "MSG_ENTITY_UPDATE_2",
+	0x2860: "MSG_ENTITY_UPDATE_3",
+	0x2861: "MSG_ENTITY_UPDATE_4",
+	0x2862: "MSG_ENTITY_UPDATE_5",
+	0x2863: "MSG_ENTITY_UPDATE_6",
+	0x2864: "MSG_ENTITY_UPDATE_7",
+	0x2865: "MSG_ENTITY_UPDATE_8",
+	0x2866: "MSG_ENTITY_HANDLER_1",
+	0x2869: "MSG_ENTITY_HANDLER_2",
+	0x2873: "MSG_HANDLER_2873",
+	0x2874: "MSG_HANDLER_2874",
+	0x2875: "MSG_HANDLER_2875",
+	0x2876: "MSG_RESOURCE_HASH",
+}
+
+func MessageName(msgType uint16) string {
+	if name, ok := MsgNames[msgType]; ok {
+		return name
+	}
+	return fmt.Sprintf("UNKNOWN_%04X", msgType)
+}
+
+func IsLikelyMsgType(msgType uint16) bool {
+	if _, ok := MsgNames[msgType]; ok {
+		return true
+	}
+	if msgType >= 0x2700 && msgType <= 0x2900 {
+		return true
+	}
+	switch msgType {
+	case 0x0001, 0x0003, 0x0004, 0x0006, 0x0007:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsLikelyRouteID(routeID uint16) bool {
+	// Observed values are small (e.g. 0x0002). Keep this narrow to avoid
+	// false positives when recovering from corrupted/decrypted noise.
+	return routeID <= 0x0010
+}
+
+// RekeyMsgTypes lists message types that trigger ChangeCode rekeying.
+var RekeyMsgTypes = map[uint16]bool{
+	0x272B: true, // MSG_PLAYER_FULL_SYNC
+	0x2730: true, // MSG_PASSWORD_UPDATE
+	0x2744: true, // MSG_CHARACTER_DATA
+}

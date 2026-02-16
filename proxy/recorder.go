@@ -12,14 +12,26 @@ import (
 // Binary capture format (.gwpk):
 //
 //	File header: [4]byte magic "GWPK" + uint16 version
-//	Per record:  int64 timestamp_ns + uint8 direction + uint8 conn_type
-//	             + uint16 msg_type + uint32 payload_len + [payload_len]byte payload
+//
+// Version 1 record layout (legacy):
+//   int64 timestamp_ns + uint8 direction + uint8 conn_type
+//   + uint16 msg_type + uint32 payload_len + payload
+//
+// Version 2 record layout (current):
+//   int64 timestamp_ns + uint8 direction + uint8 conn_type
+//   + uint8 flags + uint8 reserved
+//   + uint16 msg_type + uint16 route_id
+//   + uint32 payload_len + payload
+//
+// flags bit 0 => route_id is set.
 
 var captureMagic = [4]byte{'G', 'W', 'P', 'K'}
 var rawCaptureMagic = [4]byte{'G', 'W', 'R', 'W'}
 
-const captureVersion uint16 = 1
+const captureVersion uint16 = 2
 const rawCaptureVersion uint16 = 1
+
+const captureFlagHasRoute byte = 0x01
 
 const (
 	DirC2S byte = 0
@@ -86,7 +98,7 @@ func (r *Recorder) Record(pkt *Packet, isC2S bool, connType string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	var hdr [16]byte
+	var hdr [20]byte
 	binary.LittleEndian.PutUint64(hdr[0:8], uint64(time.Now().UnixNano()))
 	if isC2S {
 		hdr[8] = DirC2S
@@ -94,8 +106,12 @@ func (r *Recorder) Record(pkt *Packet, isC2S bool, connType string) {
 		hdr[8] = DirS2C
 	}
 	hdr[9] = connTypeByte(connType)
-	binary.LittleEndian.PutUint16(hdr[10:12], pkt.MsgType)
-	binary.LittleEndian.PutUint32(hdr[12:16], uint32(len(pkt.Payload)))
+	if pkt.HasRoute {
+		hdr[10] |= captureFlagHasRoute
+		binary.LittleEndian.PutUint16(hdr[14:16], pkt.RouteID)
+	}
+	binary.LittleEndian.PutUint16(hdr[12:14], pkt.MsgType)
+	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(pkt.Payload)))
 
 	r.w.Write(hdr[:])
 	if len(pkt.Payload) > 0 {

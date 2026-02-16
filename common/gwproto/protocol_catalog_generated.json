@@ -1,0 +1,1406 @@
+{
+  "generated_at": "2026-02-16T18:35:58Z",
+  "source": "../captures/baseline_20260216/capture_20260216_115942.gwpk",
+  "entries": [
+    {
+      "msg_type": 1,
+      "msg_type_hex": "0x0001",
+      "name": "AUTH_LOGIN_REQ",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 280,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 3,
+      "msg_type_hex": "0x0003",
+      "name": "AUTH_ACK",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 16,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 4,
+      "msg_type_hex": "0x0004",
+      "name": "AUTH_LOGIN_DATA",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 88,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 6,
+      "msg_type_hex": "0x0006",
+      "name": "AUTH_SESSION_REQ",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 184,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 7,
+      "msg_type_hex": "0x0007",
+      "name": "AUTH_SERVER_INFO",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 168,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10000,
+      "msg_type_hex": "0x2710",
+      "name": "AUTH_GAME_LOGIN",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 124,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10001,
+      "msg_type_hex": "0x2711",
+      "name": "AUTH_GAME_REDIRECT",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 142,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10002,
+      "msg_type_hex": "0x2712",
+      "name": "AUTH_PLAYER_INFO",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 188,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10003,
+      "msg_type_hex": "0x2713",
+      "name": "MSG_ROLE_CREATE_REQ",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 160,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10004,
+      "msg_type_hex": "0x2714",
+      "name": "MSG_ROLE_SELECT_REQ",
+      "count": 1,
+      "c2s_count": 1,
+      "s2c_count": 0,
+      "bytes": 68,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10005,
+      "msg_type_hex": "0x2715",
+      "name": "AUTH_UNKNOWN_2715",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 4,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10006,
+      "msg_type_hex": "0x2716",
+      "name": "AUTH_GAME_TOKEN",
+      "count": 1,
+      "c2s_count": 1,
+      "s2c_count": 0,
+      "bytes": 62,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10007,
+      "msg_type_hex": "0x2717",
+      "name": "AUTH_UNKNOWN_2717",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 68,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10008,
+      "msg_type_hex": "0x2718",
+      "name": "AUTH_SERVER_NAME",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 96,
+      "conn_types": [
+        "AUTH"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10015,
+      "msg_type_hex": "0x271F",
+      "name": "MSG_HEARTBEAT_TICK",
+      "count": 214,
+      "c2s_count": 107,
+      "s2c_count": 107,
+      "bytes": 1712,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10016,
+      "msg_type_hex": "0x2720",
+      "name": "MSG_CORE_STATE_2720",
+      "count": 407,
+      "c2s_count": 0,
+      "s2c_count": 407,
+      "bytes": 16280,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10017,
+      "msg_type_hex": "0x2721",
+      "name": "MSG_CORE_STATE_2721",
+      "count": 91,
+      "c2s_count": 0,
+      "s2c_count": 91,
+      "bytes": 3094,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10018,
+      "msg_type_hex": "0x2722",
+      "name": "UNKNOWN_2722",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 28,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10019,
+      "msg_type_hex": "0x2723",
+      "name": "MSG_PLAYER_FULL_DATA",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 1624,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10020,
+      "msg_type_hex": "0x2724",
+      "name": "UNKNOWN_2724",
+      "count": 355,
+      "c2s_count": 0,
+      "s2c_count": 355,
+      "bytes": 38340,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10021,
+      "msg_type_hex": "0x2725",
+      "name": "MSG_UNKNOWN_2725",
+      "count": 141,
+      "c2s_count": 0,
+      "s2c_count": 141,
+      "bytes": 36660,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10022,
+      "msg_type_hex": "0x2726",
+      "name": "UNKNOWN_2726",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 3048,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10023,
+      "msg_type_hex": "0x2727",
+      "name": "UNKNOWN_2727",
+      "count": 254,
+      "c2s_count": 0,
+      "s2c_count": 254,
+      "bytes": 2032,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10024,
+      "msg_type_hex": "0x2728",
+      "name": "UNKNOWN_2728",
+      "count": 55,
+      "c2s_count": 0,
+      "s2c_count": 55,
+      "bytes": 2132,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10025,
+      "msg_type_hex": "0x2729",
+      "name": "MSG_ENTITY_STATE",
+      "count": 308,
+      "c2s_count": 0,
+      "s2c_count": 308,
+      "bytes": 4928,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10026,
+      "msg_type_hex": "0x272A",
+      "name": "MSG_COMBAT_UPDATE",
+      "count": 39,
+      "c2s_count": 9,
+      "s2c_count": 30,
+      "bytes": 1188,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10027,
+      "msg_type_hex": "0x272B",
+      "name": "MSG_PLAYER_FULL_SYNC",
+      "count": 121,
+      "c2s_count": 0,
+      "s2c_count": 121,
+      "bytes": 14036,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10029,
+      "msg_type_hex": "0x272D",
+      "name": "MSG_ENTITY_DATA",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 84,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10030,
+      "msg_type_hex": "0x272E",
+      "name": "UNKNOWN_272E",
+      "count": 3,
+      "c2s_count": 0,
+      "s2c_count": 3,
+      "bytes": 108,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10031,
+      "msg_type_hex": "0x272F",
+      "name": "MSG_PLAYER_ID",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 65,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10033,
+      "msg_type_hex": "0x2731",
+      "name": "MSG_NPC_ENTITY_DATA",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 1776,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10035,
+      "msg_type_hex": "0x2733",
+      "name": "MSG_UNKNOWN_2733",
+      "count": 13,
+      "c2s_count": 0,
+      "s2c_count": 13,
+      "bytes": 1806,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10037,
+      "msg_type_hex": "0x2735",
+      "name": "MSG_UNKNOWN_2735",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 64,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10038,
+      "msg_type_hex": "0x2736",
+      "name": "MSG_ROLE_SELECT_TICK",
+      "count": 29,
+      "c2s_count": 0,
+      "s2c_count": 29,
+      "bytes": 3973,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10040,
+      "msg_type_hex": "0x2738",
+      "name": "MSG_SKILL",
+      "count": 136,
+      "c2s_count": 0,
+      "s2c_count": 136,
+      "bytes": 5440,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10041,
+      "msg_type_hex": "0x2739",
+      "name": "MSG_ACTIVESKILL_INFO",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 56,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10042,
+      "msg_type_hex": "0x273A",
+      "name": "MSG_PASSIVESKILL_INFO",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 1500,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10043,
+      "msg_type_hex": "0x273B",
+      "name": "MSG_UNKNOWN_273B",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 272,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10045,
+      "msg_type_hex": "0x273D",
+      "name": "MSG_MAGIC_DAMAGE",
+      "count": 74,
+      "c2s_count": 0,
+      "s2c_count": 74,
+      "bytes": 2368,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10046,
+      "msg_type_hex": "0x273E",
+      "name": "MSG_MAGIC_PERFORM",
+      "count": 153,
+      "c2s_count": 0,
+      "s2c_count": 153,
+      "bytes": 3672,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10047,
+      "msg_type_hex": "0x273F",
+      "name": "MSG_MAGIC_CLUSTER_DAMAGE",
+      "count": 579,
+      "c2s_count": 0,
+      "s2c_count": 579,
+      "bytes": 10815,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10049,
+      "msg_type_hex": "0x2741",
+      "name": "MSG_SKILL_UPGRADE",
+      "count": 23,
+      "c2s_count": 12,
+      "s2c_count": 11,
+      "bytes": 644,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10050,
+      "msg_type_hex": "0x2742",
+      "name": "MSG_QUEST_NPC",
+      "count": 2,
+      "c2s_count": 1,
+      "s2c_count": 1,
+      "bytes": 36,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10051,
+      "msg_type_hex": "0x2743",
+      "name": "MSG_COMPLEX_HANDLER",
+      "count": 21,
+      "c2s_count": 10,
+      "s2c_count": 11,
+      "bytes": 1932,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10052,
+      "msg_type_hex": "0x2744",
+      "name": "MSG_CHARACTER_DATA",
+      "count": 6,
+      "c2s_count": 3,
+      "s2c_count": 3,
+      "bytes": 340,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10054,
+      "msg_type_hex": "0x2746",
+      "name": "MSG_UNKNOWN_2746",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 52,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10056,
+      "msg_type_hex": "0x2748",
+      "name": "MSG_UNKNOWN_2748",
+      "count": 50,
+      "c2s_count": 13,
+      "s2c_count": 37,
+      "bytes": 2000,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10061,
+      "msg_type_hex": "0x274D",
+      "name": "MSG_UNKNOWN_274D",
+      "count": 13,
+      "c2s_count": 0,
+      "s2c_count": 13,
+      "bytes": 1378,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10067,
+      "msg_type_hex": "0x2753",
+      "name": "MSG_UNKNOWN_2753",
+      "count": 8,
+      "c2s_count": 4,
+      "s2c_count": 4,
+      "bytes": 384,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10068,
+      "msg_type_hex": "0x2754",
+      "name": "MSG_UNKNOWN_2754",
+      "count": 4,
+      "c2s_count": 4,
+      "s2c_count": 0,
+      "bytes": 32,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10071,
+      "msg_type_hex": "0x2757",
+      "name": "MSG_UNKNOWN_2757",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 5604,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10076,
+      "msg_type_hex": "0x275C",
+      "name": "MSG_UNKNOWN_275C",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 712,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10077,
+      "msg_type_hex": "0x275D",
+      "name": "MSG_UNKNOWN_275D",
+      "count": 51,
+      "c2s_count": 0,
+      "s2c_count": 51,
+      "bytes": 1708,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10078,
+      "msg_type_hex": "0x275E",
+      "name": "MSG_UNKNOWN_275E",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 648,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10080,
+      "msg_type_hex": "0x2760",
+      "name": "MSG_UNKNOWN_2760",
+      "count": 51,
+      "c2s_count": 0,
+      "s2c_count": 51,
+      "bytes": 1152,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10081,
+      "msg_type_hex": "0x2761",
+      "name": "MSG_UNKNOWN_2761",
+      "count": 2,
+      "c2s_count": 1,
+      "s2c_count": 1,
+      "bytes": 372,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10082,
+      "msg_type_hex": "0x2762",
+      "name": "MSG_UNKNOWN_2762",
+      "count": 6,
+      "c2s_count": 3,
+      "s2c_count": 3,
+      "bytes": 3888,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10084,
+      "msg_type_hex": "0x2764",
+      "name": "MSG_UNKNOWN_2764",
+      "count": 4,
+      "c2s_count": 2,
+      "s2c_count": 2,
+      "bytes": 56,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10086,
+      "msg_type_hex": "0x2766",
+      "name": "MSG_UNKNOWN_2766",
+      "count": 2,
+      "c2s_count": 0,
+      "s2c_count": 2,
+      "bytes": 240,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10091,
+      "msg_type_hex": "0x276B",
+      "name": "UNKNOWN_276B",
+      "count": 3,
+      "c2s_count": 3,
+      "s2c_count": 0,
+      "bytes": 24,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10092,
+      "msg_type_hex": "0x276C",
+      "name": "MSG_UNKNOWN_276C",
+      "count": 3,
+      "c2s_count": 0,
+      "s2c_count": 3,
+      "bytes": 144,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10097,
+      "msg_type_hex": "0x2771",
+      "name": "UNKNOWN_2771",
+      "count": 74,
+      "c2s_count": 0,
+      "s2c_count": 74,
+      "bytes": 1184,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10098,
+      "msg_type_hex": "0x2772",
+      "name": "UNKNOWN_2772",
+      "count": 4,
+      "c2s_count": 0,
+      "s2c_count": 4,
+      "bytes": 48,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10109,
+      "msg_type_hex": "0x277D",
+      "name": "MSG_UNKNOWN_277D",
+      "count": 12,
+      "c2s_count": 6,
+      "s2c_count": 6,
+      "bytes": 360,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10110,
+      "msg_type_hex": "0x277E",
+      "name": "MSG_UNKNOWN_277E",
+      "count": 15,
+      "c2s_count": 15,
+      "s2c_count": 0,
+      "bytes": 900,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10114,
+      "msg_type_hex": "0x2782",
+      "name": "MSG_UNKNOWN_2782",
+      "count": 34,
+      "c2s_count": 34,
+      "s2c_count": 0,
+      "bytes": 1768,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10117,
+      "msg_type_hex": "0x2785",
+      "name": "MSG_UNKNOWN_2785",
+      "count": 19,
+      "c2s_count": 19,
+      "s2c_count": 0,
+      "bytes": 76,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10125,
+      "msg_type_hex": "0x278D",
+      "name": "MSG_TEAMINFO",
+      "count": 4,
+      "c2s_count": 2,
+      "s2c_count": 2,
+      "bytes": 288,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10135,
+      "msg_type_hex": "0x2797",
+      "name": "UNKNOWN_2797",
+      "count": 135,
+      "c2s_count": 0,
+      "s2c_count": 135,
+      "bytes": 1620,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10157,
+      "msg_type_hex": "0x27AD",
+      "name": "UNKNOWN_27AD",
+      "count": 8,
+      "c2s_count": 0,
+      "s2c_count": 8,
+      "bytes": 13580,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10158,
+      "msg_type_hex": "0x27AE",
+      "name": "UNKNOWN_27AE",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 32,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10164,
+      "msg_type_hex": "0x27B4",
+      "name": "MSG_ROLE_CREATE_RESP",
+      "count": 4,
+      "c2s_count": 0,
+      "s2c_count": 4,
+      "bytes": 48,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10166,
+      "msg_type_hex": "0x27B6",
+      "name": "MSG_SYN_GAMEDATA",
+      "count": 24,
+      "c2s_count": 0,
+      "s2c_count": 24,
+      "bytes": 5664,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10167,
+      "msg_type_hex": "0x27B7",
+      "name": "MSG_STATUS",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 1700,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10171,
+      "msg_type_hex": "0x27BB",
+      "name": "MSG_SKILL_INTERRUPT",
+      "count": 8,
+      "c2s_count": 4,
+      "s2c_count": 4,
+      "bytes": 64,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10185,
+      "msg_type_hex": "0x27C9",
+      "name": "MSG_UNKNOWN_27C9",
+      "count": 9,
+      "c2s_count": 0,
+      "s2c_count": 9,
+      "bytes": 720,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10191,
+      "msg_type_hex": "0x27CF",
+      "name": "MSG_TARGETINFO",
+      "count": 2,
+      "c2s_count": 2,
+      "s2c_count": 0,
+      "bytes": 144,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10192,
+      "msg_type_hex": "0x27D0",
+      "name": "UNKNOWN_27D0",
+      "count": 1,
+      "c2s_count": 1,
+      "s2c_count": 0,
+      "bytes": 8,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10194,
+      "msg_type_hex": "0x27D2",
+      "name": "MSG_MOVE_UPDATE",
+      "count": 5327,
+      "c2s_count": 1632,
+      "s2c_count": 3695,
+      "bytes": 106540,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10196,
+      "msg_type_hex": "0x27D4",
+      "name": "MSG_UNKNOWN_27D4",
+      "count": 3,
+      "c2s_count": 0,
+      "s2c_count": 3,
+      "bytes": 36,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10199,
+      "msg_type_hex": "0x27D7",
+      "name": "MSG_GUILD_NAME",
+      "count": 146,
+      "c2s_count": 0,
+      "s2c_count": 146,
+      "bytes": 11680,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10200,
+      "msg_type_hex": "0x27D8",
+      "name": "MSG_UNKNOWN_27D8",
+      "count": 15,
+      "c2s_count": 15,
+      "s2c_count": 0,
+      "bytes": 180,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10201,
+      "msg_type_hex": "0x27D9",
+      "name": "MSG_UNKNOWN_27D9",
+      "count": 161,
+      "c2s_count": 0,
+      "s2c_count": 161,
+      "bytes": 10304,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10202,
+      "msg_type_hex": "0x27DA",
+      "name": "MSG_UNKNOWN_27DA",
+      "count": 29,
+      "c2s_count": 13,
+      "s2c_count": 16,
+      "bytes": 400,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "high"
+    },
+    {
+      "msg_type": 10237,
+      "msg_type_hex": "0x27FD",
+      "name": "MSG_GUILD_RANGE",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 8,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10248,
+      "msg_type_hex": "0x2808",
+      "name": "MSG_UNKNOWN_2808",
+      "count": 79,
+      "c2s_count": 0,
+      "s2c_count": 79,
+      "bytes": 8532,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10249,
+      "msg_type_hex": "0x2809",
+      "name": "UNKNOWN_2809",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 8,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10250,
+      "msg_type_hex": "0x280A",
+      "name": "UNKNOWN_280A",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 172,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10261,
+      "msg_type_hex": "0x2815",
+      "name": "UNKNOWN_2815",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 60,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10278,
+      "msg_type_hex": "0x2826",
+      "name": "UNKNOWN_2826",
+      "count": 35,
+      "c2s_count": 0,
+      "s2c_count": 35,
+      "bytes": 280,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10297,
+      "msg_type_hex": "0x2839",
+      "name": "MSG_GUILD_DATA",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 120,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10309,
+      "msg_type_hex": "0x2845",
+      "name": "UNKNOWN_2845",
+      "count": 6,
+      "c2s_count": 0,
+      "s2c_count": 6,
+      "bytes": 72,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10311,
+      "msg_type_hex": "0x2847",
+      "name": "MSG_UNKNOWN_2847",
+      "count": 2,
+      "c2s_count": 1,
+      "s2c_count": 1,
+      "bytes": 30,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10312,
+      "msg_type_hex": "0x2848",
+      "name": "MSG_HEARTBEAT",
+      "count": 8,
+      "c2s_count": 4,
+      "s2c_count": 4,
+      "bytes": 64,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10322,
+      "msg_type_hex": "0x2852",
+      "name": "MSG_ENTITY_ATTR",
+      "count": 5,
+      "c2s_count": 0,
+      "s2c_count": 5,
+      "bytes": 60,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10329,
+      "msg_type_hex": "0x2859",
+      "name": "MSG_OPEN_VIEWMAP_ID",
+      "count": 1,
+      "c2s_count": 0,
+      "s2c_count": 1,
+      "bytes": 302,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10339,
+      "msg_type_hex": "0x2863",
+      "name": "MSG_ENTITY_UPDATE_6",
+      "count": 10,
+      "c2s_count": 0,
+      "s2c_count": 10,
+      "bytes": 120,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10356,
+      "msg_type_hex": "0x2874",
+      "name": "MSG_HANDLER_2874",
+      "count": 4,
+      "c2s_count": 0,
+      "s2c_count": 4,
+      "bytes": 64,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    },
+    {
+      "msg_type": 10357,
+      "msg_type_hex": "0x2875",
+      "name": "MSG_HANDLER_2875",
+      "count": 2,
+      "c2s_count": 1,
+      "s2c_count": 1,
+      "bytes": 16,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "low"
+    },
+    {
+      "msg_type": 10358,
+      "msg_type_hex": "0x2876",
+      "name": "MSG_RESOURCE_HASH",
+      "count": 63,
+      "c2s_count": 0,
+      "s2c_count": 63,
+      "bytes": 2772,
+      "conn_types": [
+        "GAME"
+      ],
+      "has_route": false,
+      "confidence": "medium"
+    }
+  ]
+}

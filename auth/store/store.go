@@ -45,6 +45,9 @@ type Store interface {
 	// StoreSession persists a generated auth token for use by the game server.
 	StoreSession(ctx context.Context, token string, accountID int64, username string, expiresAt time.Time) error
 
+	// CleanupExpiredSessions deletes old sessions and returns rows removed.
+	CleanupExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+
 	// Close releases any resources held by the store.
 	Close() error
 }

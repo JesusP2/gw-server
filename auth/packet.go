@@ -7,34 +7,27 @@ const (
 	MaxPacketSize = gwproto.MaxPacketSize
 )
 
-// Packet represents a single decoded game protocol message.
-type Packet struct {
-	Length  uint16 // total packet size including header
-	MsgType uint16 // message type
-	Payload []byte // raw payload bytes (length - 4)
-}
+type Packet = gwproto.Packet
 
 // PacketReader buffers a decrypted TCP stream and extracts complete packets.
 type PacketReader struct {
 	inner gwproto.Reader
 }
 
+func (r *PacketReader) ensureStrict() {
+	r.inner.StrictMsgType = true
+}
+
 // Write appends decrypted data to the internal buffer.
 func (r *PacketReader) Write(data []byte) {
+	r.ensureStrict()
 	r.inner.Write(data)
 }
 
 // Next extracts the next complete packet from the buffer, if available.
 func (r *PacketReader) Next() (*Packet, bool) {
-	pkt, ok := r.inner.Next()
-	if !ok {
-		return nil, false
-	}
-	return &Packet{
-		Length:  pkt.Length,
-		MsgType: pkt.MsgType,
-		Payload: pkt.Payload,
-	}, true
+	r.ensureStrict()
+	return r.inner.Next()
 }
 
 // BuildPacket constructs a complete plaintext packet from a message type and payload.

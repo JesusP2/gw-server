@@ -7,15 +7,22 @@ import (
 	"io"
 	"log"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
 var (
-	packetCount atomic.Uint64
-	bytesTotal  atomic.Uint64
+	packetCount      atomic.Uint64
+	bytesTotal       atomic.Uint64
+	bytesC2S         atomic.Uint64
+	bytesS2C         atomic.Uint64
+	unknownMsgCount  atomic.Uint64
+	resyncDropTotal  atomic.Uint64
 )
+
+var debugRekeyLogging bool
 
 // connState holds the shared cipher state for a single proxied connection.
 // Both directions use TEncryptClient (same tables, both indices advance per byte).
@@ -119,6 +126,11 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 		n, err := src.Read(buf)
 		if n > 0 {
 			bytesTotal.Add(uint64(n))
+			if isC2S {
+				bytesC2S.Add(uint64(n))
+			} else {
+				bytesS2C.Add(uint64(n))
+			}
 
 			// Persist raw encrypted bytes. This guarantees we keep data even if
 			// packet decode state drifts later in the stream.
@@ -181,6 +193,7 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 						connType, direction, reader.Buffered(), dumpLen, hex.Dump(head))
 				}
 				if drops := reader.ResyncDrops(); drops > 0 {
+					resyncDropTotal.Add(drops)
 					log.Printf("[%s] %s parser resync dropped %d bytes", connType, direction, drops)
 				}
 				log.Printf("[%s] %s reached EOF", connType, direction)
@@ -194,6 +207,12 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 
 // handleRekey detects rekeying events and attempts to apply ChangeCode.
 func handleRekey(pkt *Packet, state *connState) {
+	if !debugRekeyLogging {
+		log.Printf("[REKEY] 0x%04X %s payload=%d (use -debug-rekey for detailed payload dump)",
+			pkt.MsgType, pkt.Name(), len(pkt.Payload))
+		return
+	}
+
 	log.Printf("[REKEY] *** Rekey message 0x%04X (%s), payload %d bytes ***",
 		pkt.MsgType, pkt.Name(), len(pkt.Payload))
 
@@ -225,8 +244,11 @@ func handleRekey(pkt *Packet, state *connState) {
 func logPacket(pkt *Packet, direction string, connType string) {
 	num := packetCount.Add(1)
 	ts := time.Now().Format("15:04:05.000")
+	if strings.HasPrefix(MessageName(pkt.MsgType), "UNKNOWN_") {
+		unknownMsgCount.Add(1)
+	}
 
-	name := pkt.Name()
+	name := MessageName(pkt.MsgType)
 	if pkt.HasRoute {
 		fmt.Printf("[%s] %s #%-5d len=%-4d route=0x%04X 0x%04X %s\n",
 			ts, direction, num, pkt.Length, pkt.RouteID, pkt.MsgType, name)

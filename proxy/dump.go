@@ -15,6 +15,8 @@ type captureRecord struct {
 	Direction byte
 	ConnType  byte
 	MsgType   uint16
+	RouteID   uint16
+	HasRoute  bool
 	Payload   []byte
 }
 
@@ -43,23 +45,52 @@ func readCapture(path string) ([]captureRecord, error) {
 	if err := binary.Read(f, binary.LittleEndian, &version); err != nil {
 		return nil, fmt.Errorf("reading version: %w", err)
 	}
-	if version != captureVersion {
+	if version != 1 && version != captureVersion {
 		return nil, fmt.Errorf("unsupported version: %d", version)
 	}
 
 	var records []captureRecord
-	var hdr [16]byte
-
 	for {
-		if _, err := io.ReadFull(f, hdr[:]); err != nil {
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				break
-			}
-			return nil, fmt.Errorf("reading record: %w", err)
-		}
+		var (
+			tsNano     int64
+			direction  byte
+			connType   byte
+			msgType    uint16
+			routeID    uint16
+			hasRoute   bool
+			payloadLen uint32
+		)
 
-		tsNano := int64(binary.LittleEndian.Uint64(hdr[0:8]))
-		payloadLen := binary.LittleEndian.Uint32(hdr[12:16])
+		if version == 1 {
+			var hdr [16]byte
+			if _, err := io.ReadFull(f, hdr[:]); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					break
+				}
+				return nil, fmt.Errorf("reading v1 record: %w", err)
+			}
+			tsNano = int64(binary.LittleEndian.Uint64(hdr[0:8]))
+			direction = hdr[8]
+			connType = hdr[9]
+			msgType = binary.LittleEndian.Uint16(hdr[10:12])
+			payloadLen = binary.LittleEndian.Uint32(hdr[12:16])
+		} else {
+			var hdr [20]byte
+			if _, err := io.ReadFull(f, hdr[:]); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					break
+				}
+				return nil, fmt.Errorf("reading v2 record: %w", err)
+			}
+			tsNano = int64(binary.LittleEndian.Uint64(hdr[0:8]))
+			direction = hdr[8]
+			connType = hdr[9]
+			flags := hdr[10]
+			msgType = binary.LittleEndian.Uint16(hdr[12:14])
+			routeID = binary.LittleEndian.Uint16(hdr[14:16])
+			hasRoute = flags&captureFlagHasRoute != 0
+			payloadLen = binary.LittleEndian.Uint32(hdr[16:20])
+		}
 
 		var payload []byte
 		if payloadLen > 0 {
@@ -71,9 +102,11 @@ func readCapture(path string) ([]captureRecord, error) {
 
 		records = append(records, captureRecord{
 			Timestamp: time.Unix(0, tsNano),
-			Direction: hdr[8],
-			ConnType:  hdr[9],
-			MsgType:   binary.LittleEndian.Uint16(hdr[10:12]),
+			Direction: direction,
+			ConnType:  connType,
+			MsgType:   msgType,
+			RouteID:   routeID,
+			HasRoute:  hasRoute,
 			Payload:   payload,
 		})
 	}
@@ -99,15 +132,18 @@ func dumpCapture(path string, full bool) {
 			dir = "S→C"
 		}
 		conn := connTypeName(rec.ConnType)
-		name := fmt.Sprintf("UNKNOWN_%04X", rec.MsgType)
-		if n, ok := MsgNames[rec.MsgType]; ok {
-			name = n
-		}
+		name := MessageName(rec.MsgType)
 		totalLen := uint16(len(rec.Payload)) + HeaderSize
 
-		fmt.Printf("[%s] %s %-5s #%-5d len=%-4d 0x%04X %s\n",
-			rec.Timestamp.Format("15:04:05.000000"),
-			dir, conn, i+1, totalLen, rec.MsgType, name)
+		if rec.HasRoute {
+			fmt.Printf("[%s] %s %-5s #%-5d len=%-4d route=0x%04X 0x%04X %s\n",
+				rec.Timestamp.Format("15:04:05.000000"),
+				dir, conn, i+1, totalLen, rec.RouteID, rec.MsgType, name)
+		} else {
+			fmt.Printf("[%s] %s %-5s #%-5d len=%-4d 0x%04X %s\n",
+				rec.Timestamp.Format("15:04:05.000000"),
+				dir, conn, i+1, totalLen, rec.MsgType, name)
+		}
 
 		if full && len(rec.Payload) > 0 {
 			fmt.Print(hex.Dump(rec.Payload))
@@ -159,12 +195,8 @@ func dumpCapture(path string, full bool) {
 	fmt.Printf("%-8s %-30s %6s %6s %6s %8s\n", "MsgType", "Name", "Total", "C→S", "S→C", "Bytes")
 	fmt.Println("-------- ------------------------------ ------ ------ ------ --------")
 	for _, mc := range sorted {
-		name := fmt.Sprintf("UNKNOWN_%04X", mc.msgType)
-		if n, ok := MsgNames[mc.msgType]; ok {
-			name = n
-		}
 		fmt.Printf("0x%04X   %-30s %6d %6d %6d %8d\n",
-			mc.msgType, name, mc.count, mc.c2s, mc.s2c, mc.bytes)
+			mc.msgType, MessageName(mc.msgType), mc.count, mc.c2s, mc.s2c, mc.bytes)
 	}
 }
 

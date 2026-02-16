@@ -144,27 +144,40 @@ func TestPatchAuthPlayerInfoPayload(t *testing.T) {
 }
 
 func TestPatchPlayerPayloads(t *testing.T) {
-	ch := &store.Character{Name: "DBName", Level: 89, Class: 2, Faction: 1}
+	ch := &store.Character{
+		ID:      42,
+		Name:    "DBName",
+		Level:   89,
+		Class:   2,
+		Faction: 1,
+	}
+	stats := &store.CharacterStats{Level: 12}
 
 	full := make([]byte, 100)
-	patchPlayerFullDataPayload(full, ch)
+	patchPlayerFullDataPayload(full, ch, stats)
+	if got := binary.LittleEndian.Uint32(full[0:4]); got != 42 {
+		t.Fatalf("full-data id patch: got %d want 42", got)
+	}
 	if got := trimNullString(full[4:36]); got != "DBName" {
 		t.Fatalf("full-data name patch: got %q", got)
 	}
-	if full[0x24] != 89 || full[0x25] != 2 || full[0x26] != 1 {
+	if full[0x24] != 12 || full[0x25] != 2 || full[0x26] != 1 {
 		t.Fatalf("full-data stats patch mismatch: level=%d class=%d faction=%d", full[0x24], full[0x25], full[0x26])
+	}
+	if got := full[0x2A]; got != 12 {
+		t.Fatalf("full-data secondary level mismatch: got %d want 12", got)
 	}
 
 	brief := make([]byte, 0x60)
-	patchPlayerBriefPayload(brief, ch)
+	patchPlayerBriefPayload(brief, ch, stats)
 	if got := trimNullString(brief[0:32]); got != "DBName" {
 		t.Fatalf("brief name patch: got %q", got)
 	}
 	if brief[0x20] != 1 || brief[0x21] != 2 {
 		t.Fatalf("brief class/faction mismatch: faction=%d class=%d", brief[0x20], brief[0x21])
 	}
-	if lvl := binary.LittleEndian.Uint32(brief[0x5C:0x60]); lvl != 89 {
-		t.Fatalf("brief level mismatch: got %d want 89", lvl)
+	if lvl := binary.LittleEndian.Uint32(brief[0x5C:0x60]); lvl != 12 {
+		t.Fatalf("brief level mismatch: got %d want 12", lvl)
 	}
 }
 
@@ -221,7 +234,7 @@ func TestPatchPreAndPostScriptForCharacter(t *testing.T) {
 		t.Fatalf("pre script name patch: got %q", got)
 	}
 
-	post := h.patchPostScriptForCharacter(h.script.PostToken, ch)
+	post := h.patchPostScriptForCharacter(h.script.PostToken, ch, &store.CharacterStats{Level: 77})
 	if got := trimNullString(post[0].Payload[4:36]); got != "Chosen" {
 		t.Fatalf("post full-data name patch: got %q", got)
 	}
@@ -247,6 +260,43 @@ func TestBuildNoCharPayloads(t *testing.T) {
 	text := buildNoCharRoleTextPayload()
 	if len(text) == 0 {
 		t.Fatalf("role text payload should not be empty")
+	}
+}
+
+func TestParseRoleSelectPayload(t *testing.T) {
+	payload := make([]byte, 64)
+	copy(payload[0:32], "account_name")
+	copy(payload[32:64], "selected_char")
+
+	req := parseRoleSelectPayload(payload)
+	if req.AccountName != "account_name" {
+		t.Fatalf("account parse mismatch: got %q", req.AccountName)
+	}
+	if req.CharacterName != "selected_char" {
+		t.Fatalf("character parse mismatch: got %q", req.CharacterName)
+	}
+
+	fallback := parseRoleSelectPayload([]byte("only_one_field\x00"))
+	if fallback.CharacterName != "only_one_field" {
+		t.Fatalf("fallback character mismatch: got %q", fallback.CharacterName)
+	}
+}
+
+func TestApplyBootstrapWorldFromFullData(t *testing.T) {
+	ch := &store.Character{}
+	payload := make([]byte, 0x40)
+	binary.LittleEndian.PutUint32(payload[0x30:0x34], 1112)
+	binary.LittleEndian.PutUint32(payload[0x34:0x38], mathFloat32Bits(15.5))
+	binary.LittleEndian.PutUint32(payload[0x38:0x3C], mathFloat32Bits(-42.25))
+	binary.LittleEndian.PutUint32(payload[0x3C:0x40], mathFloat32Bits(3.0))
+
+	applyBootstrapWorldFromFullData(ch, payload)
+
+	if ch.MapID != 1112 {
+		t.Fatalf("map id mismatch: got %d want 1112", ch.MapID)
+	}
+	if ch.X != 15.5 || ch.Y != -42.25 || ch.Z != 3.0 {
+		t.Fatalf("position mismatch: got (%v,%v,%v)", ch.X, ch.Y, ch.Z)
 	}
 }
 
@@ -277,5 +327,35 @@ func TestClampInt(t *testing.T) {
 	}
 	if got := clampInt(3, 0, 10); got != 3 {
 		t.Fatalf("clamp in-range: got %d", got)
+	}
+}
+
+func TestConnectionPhaseTransitionGuards(t *testing.T) {
+	h := &GameHandler{state: newConnectionState()}
+
+	if err := h.transition(phaseWorldLoop); err == nil {
+		t.Fatalf("expected init->world_loop transition to fail")
+	}
+	if h.state.Phase != phaseInit {
+		t.Fatalf("phase mutated on invalid transition: %s", h.state.Phase)
+	}
+
+	sequence := []connectionPhase{
+		phaseLogin,
+		phaseCharacterPath,
+		phaseWorldBootstrap,
+		phaseWorldLoop,
+	}
+	for _, next := range sequence {
+		if err := h.transition(next); err != nil {
+			t.Fatalf("expected transition to %s, got err: %v", next, err)
+		}
+	}
+
+	if err := h.transition(phaseCharacterPath); err == nil {
+		t.Fatalf("expected world_loop->character_path transition to fail")
+	}
+	if h.state.Phase != phaseWorldLoop {
+		t.Fatalf("phase mutated on invalid backward transition: %s", h.state.Phase)
 	}
 }

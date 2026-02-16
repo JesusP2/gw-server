@@ -112,3 +112,23 @@ func TestExtractUsername(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractLoginCredential(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []byte
+		want string
+	}{
+		{name: "fixed c-string", in: []byte("hash123\x00\x00"), want: "hash123"},
+		{name: "printable token in body", in: []byte{0, 0, 0, 'a', 'b', 'c', '1', '2', '3', 0}, want: "abc123"},
+		{name: "none", in: make([]byte, 16), want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ExtractLoginCredential(tc.in); got != tc.want {
+				t.Fatalf("ExtractLoginCredential: got %q want %q", got, tc.want)
+			}
+		})
+	}
+}

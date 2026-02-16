@@ -1,0 +1,10 @@
+{
+  "packets": 9545,
+  "unknown_count": 944,
+  "first_packet": "0x0001 AUTH_LOGIN_REQ",
+  "last_packet": "0x2721 MSG_CORE_STATE_2721",
+  "timeline_event_count": 1416,
+  "catalog_entry_count": 100,
+  "top_catalog_message": "0x27D2 MSG_MOVE_UPDATE",
+  "top_catalog_count": 5327
+}

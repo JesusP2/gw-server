@@ -39,6 +39,10 @@ func (h *AuthHandler) Handle() error {
 		return fmt.Errorf("expected LOGIN_REQ (0x%04X), got 0x%04X", MsgAuthLoginReq, pkt.MsgType)
 	}
 	log.Printf("[AUTH] LOGIN_REQ from %s (%d bytes payload)", h.conn.RemoteAddr(), len(pkt.Payload))
+	loginCredential := ExtractLoginCredential(pkt.Payload)
+	if loginCredential != "" {
+		log.Printf("[AUTH] LOGIN_REQ credential token extracted (%d bytes)", len(loginCredential))
+	}
 	if len(pkt.Payload) > 0 {
 		dumpLen := len(pkt.Payload)
 		if dumpLen > 96 {
@@ -75,6 +79,11 @@ func (h *AuthHandler) Handle() error {
 	var account *store.Account
 	loginDataCount := 0
 	ctx := context.Background()
+	if purged, err := h.store.CleanupExpiredSessions(ctx, time.Now()); err != nil {
+		log.Printf("[AUTH] Warning: cleanup expired sessions failed: %v", err)
+	} else if purged > 0 {
+		log.Printf("[AUTH] Cleanup removed %d expired sessions", purged)
+	}
 
 	for {
 		pkt, err = h.recvPacket()
@@ -102,6 +111,9 @@ func (h *AuthHandler) Handle() error {
 				} else {
 					log.Printf("[AUTH] Found account: %q (id=%d)", username, account.ID)
 				}
+				if account.PasswordHash != "" && account.PasswordHash != loginCredential {
+					return fmt.Errorf("invalid credentials for %q", username)
+				}
 
 				if err := h.store.UpdateLastLogin(ctx, account.ID); err != nil {
 					log.Printf("[AUTH] Warning: update last_login: %v", err)
@@ -121,6 +133,9 @@ func (h *AuthHandler) Handle() error {
 			log.Printf("[AUTH] Sent SERVER_INFO (%s, id=%d, idx=%d)", srv.Name, srv.ID, loginDataCount)
 
 		case MsgAuthSessionReq:
+			if account == nil || username == "" {
+				return fmt.Errorf("SESSION_REQ before LOGIN_DATA")
+			}
 			log.Printf("[AUTH] SESSION_REQ from %q", username)
 			goto sessionReq
 

@@ -6,44 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"godswar-common/gwdb"
 	_ "modernc.org/sqlite"
 )
-
-const schema = `
-CREATE TABLE IF NOT EXISTS accounts (
-	id            INTEGER PRIMARY KEY AUTOINCREMENT,
-	username      TEXT UNIQUE NOT NULL,
-	password_hash TEXT NOT NULL DEFAULT '',
-	created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	last_login    TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS characters (
-	id         INTEGER PRIMARY KEY AUTOINCREMENT,
-	account_id INTEGER NOT NULL REFERENCES accounts(id),
-	name       TEXT UNIQUE NOT NULL,
-	class      INTEGER NOT NULL DEFAULT 0,
-	faction    INTEGER NOT NULL DEFAULT 0,
-	level      INTEGER NOT NULL DEFAULT 1,
-	map_id     INTEGER NOT NULL DEFAULT 0,
-	x          REAL NOT NULL DEFAULT 0,
-	y          REAL NOT NULL DEFAULT 0,
-	z          REAL NOT NULL DEFAULT 0,
-	created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-	token       TEXT PRIMARY KEY,
-	account_id  INTEGER NOT NULL REFERENCES accounts(id),
-	username    TEXT NOT NULL,
-	expires_at  TIMESTAMP NOT NULL,
-	consumed_at TIMESTAMP,
-	created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
-CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
-`
 
 // SQLiteStore implements Store using SQLite via modernc.org/sqlite (pure Go).
 type SQLiteStore struct {
@@ -64,9 +29,9 @@ func NewSQLiteStore(path string) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("set WAL mode: %w", err)
 	}
 
-	if _, err := db.Exec(schema); err != nil {
+	if err := gwdb.EnsureSchema(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("create schema: %w", err)
+		return nil, fmt.Errorf("ensure schema: %w", err)
 	}
 
 	return &SQLiteStore{db: db}, nil
@@ -156,6 +121,20 @@ func (s *SQLiteStore) StoreSession(ctx context.Context, token string, accountID 
 		return fmt.Errorf("store session token for account %d: %w", accountID, err)
 	}
 	return nil
+}
+
+func (s *SQLiteStore) CleanupExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM sessions WHERE expires_at < ?`,
+		now)
+	if err != nil {
+		return 0, fmt.Errorf("cleanup expired sessions: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("cleanup rows affected: %w", err)
+	}
+	return rows, nil
 }
 
 func (s *SQLiteStore) Close() error {

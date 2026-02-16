@@ -21,8 +21,7 @@ set -euo pipefail
 #   GAME_LISTEN='0.0.0.0' GAME_PORT='31333'
 #   GAME_STARTUP_CAPTURE='/path/to/session.gwpk'
 #   GAME_ALLOW_EMPTY_STARTUP='0' (set 1 to allow startup replay disabled)
-#   GAME_PRE_LIMIT='0' GAME_POST_LIMIT='0' GAME_SEND_DELAY_MS='0'
-#   GAME_NO_CHAR_FACTION='0' GAME_DUMP_BYTES='0'
+#   GAME_NO_CHAR_FACTION='0' GAME_IDLE_TIMEOUT_SEC='300'
 #   PROXY_LISTEN='0.0.0.0' PROXY_AUTH_PORT='5999' PROXY_LOGIN_PORT='1333' PROXY_GAME_PORT='13333'
 #   PROXY_LOGIN_REMOTE='host:port' (default: 127.0.0.1:31334 to avoid remote fallback)
 #   ALLOW_GWORIGINSV='1' to skip gworiginsv.exe safety check
@@ -56,11 +55,8 @@ GAME_PORT="${GAME_PORT:-31333}"
 GAME_DB="${GAME_DB:-${AUTH_DB}}"
 GAME_STARTUP_CAPTURE="${GAME_STARTUP_CAPTURE:-${ROOT_DIR}/captures/session1.gwpk}"
 GAME_ALLOW_EMPTY_STARTUP="${GAME_ALLOW_EMPTY_STARTUP:-0}"
-GAME_PRE_LIMIT="${GAME_PRE_LIMIT:-0}"
-GAME_POST_LIMIT="${GAME_POST_LIMIT:-0}"
-GAME_SEND_DELAY_MS="${GAME_SEND_DELAY_MS:-0}"
 GAME_NO_CHAR_FACTION="${GAME_NO_CHAR_FACTION:-0}"
-GAME_DUMP_BYTES="${GAME_DUMP_BYTES:-0}"
+GAME_IDLE_TIMEOUT_SEC="${GAME_IDLE_TIMEOUT_SEC:-300}"
 
 PROXY_LISTEN="${PROXY_LISTEN:-0.0.0.0}"
 PROXY_AUTH_PORT="${PROXY_AUTH_PORT:-5999}"
@@ -269,11 +265,8 @@ start_stack() {
     -listen "${GAME_LISTEN}"
     -port "${GAME_PORT}"
     -db "${GAME_DB}"
-    -pre-limit "${GAME_PRE_LIMIT}"
-    -post-limit "${GAME_POST_LIMIT}"
-    -send-delay-ms "${GAME_SEND_DELAY_MS}"
     -no-char-faction "${GAME_NO_CHAR_FACTION}"
-    -dump-bytes "${GAME_DUMP_BYTES}"
+    -idle-timeout-sec "${GAME_IDLE_TIMEOUT_SEC}"
   )
   if [[ -f "${GAME_STARTUP_CAPTURE}" ]]; then
     game_args+=(-startup-capture "${GAME_STARTUP_CAPTURE}")
@@ -325,7 +318,7 @@ start_stack() {
   echo "Stack started."
   echo "  Auth : ${AUTH_LISTEN}:${AUTH_PORT} -> DB ${AUTH_DB}"
   echo "  Game : ${GAME_LISTEN}:${GAME_PORT} (proxy forwards ${PROXY_GAME_PORT} -> ${PROXY_GAME_REMOTE})"
-  echo "         mode=auto-char-routing no-char-faction=${GAME_NO_CHAR_FACTION} dump-bytes=${GAME_DUMP_BYTES}"
+  echo "         mode=auto-char-routing no-char-faction=${GAME_NO_CHAR_FACTION} idle-timeout-sec=${GAME_IDLE_TIMEOUT_SEC}"
   echo "         startup-capture=${GAME_STARTUP_CAPTURE}"
   echo "  Proxy: ${PROXY_LISTEN}:${PROXY_AUTH_PORT},${PROXY_LOGIN_PORT},${PROXY_GAME_PORT}"
   echo "         AUTH->${PROXY_AUTH_REMOTE} LOGIN->${PROXY_LOGIN_REMOTE} GAME->${PROXY_GAME_REMOTE}"

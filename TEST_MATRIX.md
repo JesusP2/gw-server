@@ -1,136 +1,73 @@
 # Test Matrix (Auth, Proxy, Game Server)
 
-This baseline is meant to lock behavior before simplification/refactor.
+Last updated: 2026-02-16
 
-## Run Everything
+## Full Matrix
 
 ```bash
-cd my_server/stack/common && GOCACHE=/tmp/go-build-common go test ./... && GOCACHE=/tmp/go-build-common go build ./...
-cd my_server/stack/auth && GOCACHE=/tmp/go-build-auth go test ./... && GOCACHE=/tmp/go-build-auth go build ./...
-cd my_server/stack/proxy && GOCACHE=/tmp/go-build-proxy go test ./... && GOCACHE=/tmp/go-build-proxy go build ./...
-cd my_server/stack/game-server && GOCACHE=/tmp/go-build-game go test ./... && GOCACHE=/tmp/go-build-game go build ./...
+cd my_server/stack
+make test
 ```
 
-## Common (`my_server/stack/common`)
+Equivalent direct command:
 
-Shared primitives used by all three services.
+```bash
+cd my_server/stack
+GOCACHE="$(pwd)/.cache/go-build" go test ./auth/... ./common/... ./game-server/... ./proxy/...
+```
 
-- `gwproto`: packet framing, stream reader, safe buffer peek.
-- `gwcipher`: key-table generation, client/server stream application, rekey helper.
+## Focused Suites
 
-## Auth (`my_server/stack/auth`)
+### Auth
 
-### Protocol and packet layer
-- `TestBuildPacket`
-- `TestPacketReaderNextSinglePacket`
-- `TestPacketReaderNextFragmented`
-- `TestPacketReaderRejectsInvalidLength`
-- `TestBuildAuthAck`
-- `TestBuildServerNameLayout`
-- `TestBuildServerInfoLayout`
-- `TestBuildGameRedirectLayout`
-- `TestExtractUsername`
-- `TestParseServerListDefaults`
-- `TestParseServerListDefaultPrimaryName`
-- `TestParseServerListExplicit`
-- `TestParseServerListErrors`
-- `TestFormatServerList`
-
-### Session and crypto
-- `TestSessionManagerGenerateAndValidate`
-- `TestSessionManagerValidateExpired`
-- `TestRandomTokenLength`
-- `TestClientCipherRoundTrip`
-- `TestChangeCodeDeterministic`
-
-### Handshake integration
+- Handshake integration:
 - `TestAuthHandlerFullHandshake`
+- `TestAuthHandlerConcurrentAccountLogins`
+- `TestAuthHandlerSessionReqBeforeLoginData`
+- `TestAuthHandlerPostRedirectSessionReqResend`
+- Credential/session errors:
+- `TestAuthHandlerInvalidCredentials`
+- `TestAuthHandlerStaleSessionCleanup`
+- Store lifecycle/migration:
+- `auth/store/sqlite_test.go` (accounts, sessions, schema upgrade path)
 
-### SQLite store
-- `TestAccountLifecycle`
-- `TestCreateAccountDuplicate`
-- `TestGetCharactersByAccount`
-- `TestStoreSessionUpsert`
+### Proxy
 
-## Proxy (`my_server/stack/proxy`)
-
-### Cipher correctness
-- `TestClientKeyTable1Seeds`
-- `TestClientKeyTable2Seeds`
-- `TestServerKeySeeds`
-- `TestDumpAllTables`
-- `TestClientEncryptDecryptRoundtrip`
-- `TestServerEncryptDecryptRoundtrip`
-- `TestChangeCode`
-- `TestStreamStateCarries`
-- `TestServerStreamStateCarries`
-- `TestClientServerDifferent`
-- `ExampleNewClientCipher`
-
-### Routing and packet parsing
-- `TestWouldSelfLoop`
-- `TestPacketName`
-- `TestPacketReaderSingleAndBuffered`
+- Parser/route handling:
 - `TestPacketReaderFragmentedAndMultiple`
-- `TestPacketReaderRejectsInvalidLength`
-
-### Capture format and state handling
-- `TestConnTypeMappings`
+- `TestPacketReaderRoutePrefixed`
+- `TestPacketReaderResyncDropsGarbage`
+- Capture decode/raw parity:
 - `TestRecorderRoundTripWithReadCapture`
-- `TestReadCaptureBadMagic`
-- `TestReadCaptureBadVersion`
-- `TestConnStateDecryptDirection`
-- `TestConnStateRekeyAppliesToBothDirections`
-- `TestHandleRekeyDoesNotPanicOnShortPayloads`
+- `TestRawDecodedParitySinglePacket`
+- Dump/export/analyze tooling:
+- `TestDumpCaptureToolingOutput`
+- `TestDumpRawCaptureToolingOutput`
+- `proxy/export_test.go` (JSON export, timeline, catalog, baseline golden)
 
-## Game Server (`my_server/stack/game-server`)
+### Game Server
 
-### Cipher and packet layer
-- `TestClientCipherRoundTrip`
-- `TestServerCipherRoundTrip`
-- `TestChangeCodeDeterministic`
-- `TestBuildPacketAndPacketReader`
-- `TestPacketReaderRejectsInvalidLength`
-- `TestPacketNameKnownUnknown`
+- Phase/lifecycle integration:
+- `TestConnectionPhaseTransitionGuards`
+- `TestGameHandlerBothAccountTypesSingleRun`
+- `TestGameHandlerIdleTimeout`
+- Startup/bootstrap parity:
+- `TestStartupSequenceSnapshotShape`
+- `TestHeartbeatStartupCadenceAfterLoginComplete`
+- Gameplay persistence:
+- `TestGameplayHandlersCombatSkillQuestEquipmentAndSync`
+- `TestRelogPreservesPositionEquipmentAndQuestProgress`
+- Replay/regression:
+- `TestReplayPackExistingCharacterLogin`
+- `TestReplayPackNewAccountCreate`
+- `TestReplayPackCombatSession`
+- `TestReplayPackQuestUpgradeSession`
+- `TestScriptDrivenEndToEndFromCapture`
+- `TestReplayPackHeartbeatSoak30MinEquivalent`
 
-### Handler parsing and patching
-- `TestParseGameAuthPayload`
-- `TestParseGameAuthPayloadErrors`
-- `TestParseRoleCreatePayload`
-- `TestParseRoleCreatePayloadErrors`
-- `TestBuildRoleCreateRespPayload`
-- `TestDecodeUTF16LEZ`
-- `TestPatchAuthPlayerInfoPayload`
-- `TestPatchPlayerPayloads`
-- `TestPatchPreScriptForNoChar`
-- `TestPatchPreAndPostScriptForCharacter`
-- `TestBuildNoCharPayloads`
-- `TestShouldDumpPayload`
-- `TestClampInt`
+## Baseline Capture Checks
 
-### Startup replay extraction
-- `TestLoadStartupScript`
-- `TestLoadStartupScriptErrors`
-- `TestReadCaptureInvalidHeader`
-
-### SQLite store
-- `TestConsumeSessionLifecycle`
-- `TestConsumeSessionRejectsMismatchAndExpiry`
-- `TestCreateCharacterAndLookups`
-- `TestIsUniqueConstraint`
-
-## Coverage Snapshot
-
-- `auth`: `70.0%`
-- `auth/store`: `78.7%`
-- `proxy`: `37.9%`
-- `game-server`: `42.3%`
-- `game-server/store`: `74.0%`
-
-## High-Value Integration Gaps (Next)
-
-- Full game login flow over `net.Pipe`: `0x2710 -> pre-script -> 0x2716 -> post-script -> first live packet`.
-- Character creation end-to-end with live SQLite assertions (create, select, reconnect).
-- Heartbeat longevity test (verify no disconnect over >60s under expected keepalive cadence).
-- Proxy relay integration test with local echo backend to validate bidirectional forwarding and capture output together.
-- Replay compatibility tests against multiple `.gwpk` captures (different account states and maps).
+- Proxy golden test:
+- `proxy/TestBaselineExportGolden`
+- Replay extraction smoke:
+- `game-server/TestExtractGameClientPacketsFromCapture`

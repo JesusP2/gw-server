@@ -28,15 +28,15 @@ func TestBuildPacket(t *testing.T) {
 
 func TestPacketReaderNextSinglePacket(t *testing.T) {
 	pr := &PacketReader{}
-	pkt := BuildPacket(0x1234, []byte{1, 2, 3, 4})
+	pkt := BuildPacket(0x2711, []byte{1, 2, 3, 4})
 
 	pr.Write(pkt)
 	got, ok := pr.Next()
 	if !ok {
 		t.Fatalf("expected complete packet")
 	}
-	if got.MsgType != 0x1234 {
-		t.Fatalf("msg type: got 0x%04X want 0x1234", got.MsgType)
+	if got.MsgType != 0x2711 {
+		t.Fatalf("msg type: got 0x%04X want 0x2711", got.MsgType)
 	}
 	if got.Length != uint16(len(pkt)) {
 		t.Fatalf("length: got %d want %d", got.Length, len(pkt))
@@ -51,8 +51,8 @@ func TestPacketReaderNextSinglePacket(t *testing.T) {
 
 func TestPacketReaderNextFragmented(t *testing.T) {
 	pr := &PacketReader{}
-	p1 := BuildPacket(0x1001, []byte{1, 2})
-	p2 := BuildPacket(0x1002, []byte{3, 4, 5})
+	p1 := BuildPacket(0x2710, []byte{1, 2})
+	p2 := BuildPacket(0x2712, []byte{3, 4, 5})
 	stream := append(append([]byte{}, p1...), p2...)
 
 	pr.Write(stream[:3])
@@ -62,13 +62,13 @@ func TestPacketReaderNextFragmented(t *testing.T) {
 
 	pr.Write(stream[3:len(p1)])
 	got1, ok := pr.Next()
-	if !ok || got1.MsgType != 0x1001 {
+	if !ok || got1.MsgType != 0x2710 {
 		t.Fatalf("expected first packet, got ok=%v type=0x%04X", ok, got1.MsgType)
 	}
 
 	pr.Write(stream[len(p1):])
 	got2, ok := pr.Next()
-	if !ok || got2.MsgType != 0x1002 {
+	if !ok || got2.MsgType != 0x2712 {
 		t.Fatalf("expected second packet, got ok=%v type=0x%04X", ok, got2.MsgType)
 	}
 }
