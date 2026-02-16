@@ -1,0 +1,7 @@
+godswar-proxy
+*.log
+*.gwpk
+godswar-auth
+*.db
+*.db-wal
+*.db-shm
