@@ -1,0 +1,281 @@
+package main
+
+import (
+	"encoding/binary"
+	"testing"
+	"unicode/utf16"
+
+	"godswar-game/store"
+)
+
+func utf16LEZ(s string) []byte {
+	u := utf16.Encode([]rune(s))
+	out := make([]byte, 0, len(u)*2+2)
+	for _, v := range u {
+		var b [2]byte
+		binary.LittleEndian.PutUint16(b[:], v)
+		out = append(out, b[:]...)
+	}
+	out = append(out, 0, 0)
+	return out
+}
+
+func TestParseGameAuthPayload(t *testing.T) {
+	payload := make([]byte, 58)
+	copy(payload[0:32], "lotuz")
+	copy(payload[32:57], "TOKEN_123")
+	payload[57] = 0x01
+
+	user, token, tail, err := parseGameAuthPayload(payload)
+	if err != nil {
+		t.Fatalf("parseGameAuthPayload: %v", err)
+	}
+	if user != "lotuz" || token != "TOKEN_123" || tail != 0x01 {
+		t.Fatalf("unexpected parsed values user=%q token=%q tail=0x%02X", user, token, tail)
+	}
+}
+
+func TestParseGameAuthPayloadErrors(t *testing.T) {
+	if _, _, _, err := parseGameAuthPayload(make([]byte, 57)); err == nil {
+		t.Fatalf("expected short payload error")
+	}
+
+	noUser := make([]byte, 58)
+	copy(noUser[32:57], "token")
+	if _, _, _, err := parseGameAuthPayload(noUser); err == nil {
+		t.Fatalf("expected empty username error")
+	}
+
+	noToken := make([]byte, 58)
+	copy(noToken[0:32], "user")
+	if _, _, _, err := parseGameAuthPayload(noToken); err == nil {
+		t.Fatalf("expected empty token error")
+	}
+}
+
+func TestParseRoleCreatePayload(t *testing.T) {
+	payload := make([]byte, 38)
+	copy(payload[0:32], "NewHero")
+	payload[32] = 1
+	payload[33] = 2
+	payload[34] = 3
+	payload[35] = 4
+	payload[36] = 5
+	payload[37] = 6
+	payload = append(payload, utf16LEZ("For Sparta")...)
+
+	req, err := parseRoleCreatePayload(payload)
+	if err != nil {
+		t.Fatalf("parseRoleCreatePayload: %v", err)
+	}
+	if req.Name != "NewHero" {
+		t.Fatalf("name: got %q want %q", req.Name, "NewHero")
+	}
+	if req.FieldA != 1 || req.FieldB != 2 || req.FieldC != 3 || req.FieldD != 4 || req.FieldE != 5 || req.FieldF != 6 {
+		t.Fatalf("unexpected fields: %+v", req)
+	}
+	if req.ExtraText != "For Sparta" {
+		t.Fatalf("extra text: got %q want %q", req.ExtraText, "For Sparta")
+	}
+}
+
+func TestParseRoleCreatePayloadErrors(t *testing.T) {
+	if _, err := parseRoleCreatePayload(make([]byte, 10)); err == nil {
+		t.Fatalf("expected short payload error")
+	}
+	emptyName := make([]byte, 38)
+	if _, err := parseRoleCreatePayload(emptyName); err == nil {
+		t.Fatalf("expected empty name error")
+	}
+}
+
+func TestBuildRoleCreateRespPayload(t *testing.T) {
+	payload := buildRoleCreateRespPayload(0x2713, 2)
+	if len(payload) != 8 {
+		t.Fatalf("payload len: got %d want 8", len(payload))
+	}
+	if got := binary.LittleEndian.Uint32(payload[0:4]); got != 0x2713 {
+		t.Fatalf("request msg: got 0x%X want 0x2713", got)
+	}
+	if got := binary.LittleEndian.Uint32(payload[4:8]); got != 2 {
+		t.Fatalf("status: got %d want 2", got)
+	}
+}
+
+func TestDecodeUTF16LEZ(t *testing.T) {
+	if got := decodeUTF16LEZ(nil); got != "" {
+		t.Fatalf("nil decode: got %q want empty", got)
+	}
+	if got := decodeUTF16LEZ([]byte{0x41, 0x00, 0x00}); got != "A" {
+		t.Fatalf("odd length decode: got %q want %q", got, "A")
+	}
+	if got := decodeUTF16LEZ(utf16LEZ("Athens")); got != "Athens" {
+		t.Fatalf("decode: got %q want %q", got, "Athens")
+	}
+}
+
+func TestPatchAuthPlayerInfoPayload(t *testing.T) {
+	payload := make([]byte, 184)
+	for i := range payload {
+		payload[i] = 0xFF
+	}
+	ch := &store.Character{Name: "Hero", Level: 500, Class: -3, Faction: 5}
+
+	patchAuthPlayerInfoPayload(payload, ch)
+
+	if payload[0] != 1 {
+		t.Fatalf("status byte not patched")
+	}
+	if got := trimNullString(payload[1:33]); got != "Hero" {
+		t.Fatalf("name patch: got %q", got)
+	}
+	if got := payload[0x23]; got != 255 {
+		t.Fatalf("level clamp: got %d want 255", got)
+	}
+	if got := payload[0x24]; got != 0 {
+		t.Fatalf("class clamp: got %d want 0", got)
+	}
+	if got := payload[0x29]; got != 1 {
+		t.Fatalf("faction clamp: got %d want 1", got)
+	}
+	if got := payload[0xA4]; got != 1 {
+		t.Fatalf("faction mirror: got %d want 1", got)
+	}
+}
+
+func TestPatchPlayerPayloads(t *testing.T) {
+	ch := &store.Character{Name: "DBName", Level: 89, Class: 2, Faction: 1}
+
+	full := make([]byte, 100)
+	patchPlayerFullDataPayload(full, ch)
+	if got := trimNullString(full[4:36]); got != "DBName" {
+		t.Fatalf("full-data name patch: got %q", got)
+	}
+	if full[0x24] != 89 || full[0x25] != 2 || full[0x26] != 1 {
+		t.Fatalf("full-data stats patch mismatch: level=%d class=%d faction=%d", full[0x24], full[0x25], full[0x26])
+	}
+
+	brief := make([]byte, 0x60)
+	patchPlayerBriefPayload(brief, ch)
+	if got := trimNullString(brief[0:32]); got != "DBName" {
+		t.Fatalf("brief name patch: got %q", got)
+	}
+	if brief[0x20] != 1 || brief[0x21] != 2 {
+		t.Fatalf("brief class/faction mismatch: faction=%d class=%d", brief[0x20], brief[0x21])
+	}
+	if lvl := binary.LittleEndian.Uint32(brief[0x5C:0x60]); lvl != 89 {
+		t.Fatalf("brief level mismatch: got %d want 89", lvl)
+	}
+}
+
+func TestPatchPreScriptForNoChar(t *testing.T) {
+	h := &GameHandler{
+		script: &StartupScript{
+			PreToken: []scriptedPacket{
+				{MsgType: MsgAuthPlayerInfo, Payload: make([]byte, 184)},
+			},
+		},
+		opts: HandlerOptions{NoCharFaction: 1},
+	}
+
+	patched, replaced := h.patchPreScriptForNoChar()
+	if !replaced {
+		t.Fatalf("expected replacement when AUTH_PLAYER_INFO exists")
+	}
+	if len(patched) != 1 || patched[0].MsgType != MsgAuthPlayerInfo {
+		t.Fatalf("unexpected patched pre script: %+v", patched)
+	}
+	if patched[0].Payload[0x29] != 1 || patched[0].Payload[0xA4] != 1 {
+		t.Fatalf("no-char payload faction not patched")
+	}
+
+	h.script = &StartupScript{PreToken: []scriptedPacket{{MsgType: 0x2876, Payload: []byte{1}}}}
+	patched, replaced = h.patchPreScriptForNoChar()
+	if replaced {
+		t.Fatalf("expected append path when AUTH_PLAYER_INFO is missing")
+	}
+	if len(patched) != 2 || patched[1].MsgType != MsgAuthPlayerInfo {
+		t.Fatalf("expected appended AUTH_PLAYER_INFO packet")
+	}
+}
+
+func TestPatchPreAndPostScriptForCharacter(t *testing.T) {
+	ch := &store.Character{Name: "Chosen", Level: 77, Class: 3, Faction: 0}
+	h := &GameHandler{
+		script: &StartupScript{
+			PreToken: []scriptedPacket{
+				{MsgType: MsgAuthPlayerInfo, Payload: make([]byte, 184)},
+			},
+			PostToken: []scriptedPacket{
+				{MsgType: MsgPlayerFullData, Payload: make([]byte, 100)},
+				{MsgType: MsgPlayerBrief, Payload: make([]byte, 0x60)},
+			},
+		},
+	}
+
+	pre, replaced := h.patchPreScriptForCharacter(ch)
+	if !replaced {
+		t.Fatalf("expected AUTH_PLAYER_INFO replacement")
+	}
+	if got := trimNullString(pre[0].Payload[1:33]); got != "Chosen" {
+		t.Fatalf("pre script name patch: got %q", got)
+	}
+
+	post := h.patchPostScriptForCharacter(h.script.PostToken, ch)
+	if got := trimNullString(post[0].Payload[4:36]); got != "Chosen" {
+		t.Fatalf("post full-data name patch: got %q", got)
+	}
+	if got := trimNullString(post[1].Payload[:32]); got != "Chosen" {
+		t.Fatalf("post brief name patch: got %q", got)
+	}
+}
+
+func TestBuildNoCharPayloads(t *testing.T) {
+	intro := buildNoCharIntroTickPayload()
+	if len(intro) != 133 {
+		t.Fatalf("intro len: got %d want 133", len(intro))
+	}
+	if got := binary.LittleEndian.Uint32(intro[0:4]); got != 0x19 {
+		t.Fatalf("intro header: got 0x%X want 0x19", got)
+	}
+
+	tick := buildNoCharPeriodicTickPayload()
+	if len(tick) != 133 {
+		t.Fatalf("periodic len: got %d want 133", len(tick))
+	}
+
+	text := buildNoCharRoleTextPayload()
+	if len(text) == 0 {
+		t.Fatalf("role text payload should not be empty")
+	}
+}
+
+func TestShouldDumpPayload(t *testing.T) {
+	h := &GameHandler{opts: HandlerOptions{DumpPayloadBytes: 32}}
+	if h.shouldDumpPayload(&Packet{MsgType: MsgHeartbeatTick, Payload: []byte{1}}) {
+		t.Fatalf("heartbeat should not be dumped")
+	}
+	if h.shouldDumpPayload(&Packet{MsgType: 0x27d2, Payload: []byte{1}}) {
+		t.Fatalf("movement should not be dumped")
+	}
+	if !h.shouldDumpPayload(&Packet{MsgType: MsgRoleCreateReq, Payload: []byte{1, 2}}) {
+		t.Fatalf("expected non-heartbeat packet to be dumped")
+	}
+
+	h.opts.DumpPayloadBytes = 0
+	if h.shouldDumpPayload(&Packet{MsgType: MsgRoleCreateReq, Payload: []byte{1}}) {
+		t.Fatalf("dump-bytes=0 should disable payload dump")
+	}
+}
+
+func TestClampInt(t *testing.T) {
+	if got := clampInt(-1, 0, 10); got != 0 {
+		t.Fatalf("clamp low: got %d", got)
+	}
+	if got := clampInt(11, 0, 10); got != 10 {
+		t.Fatalf("clamp high: got %d", got)
+	}
+	if got := clampInt(3, 0, 10); got != 3 {
+		t.Fatalf("clamp in-range: got %d", got)
+	}
+}
