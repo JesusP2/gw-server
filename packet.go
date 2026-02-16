@@ -86,13 +86,17 @@ var MsgNames = map[uint16]string{
 	0x0007: "AUTH_SERVER_INFO",  // S→C: server details
 
 	// Auth protocol — game-range IDs used during auth
+	0x2710: "AUTH_GAME_LOGIN",    // C→S: username + session token to game server
 	0x2711: "AUTH_GAME_REDIRECT", // S→C: game server IP + port + session token
-	0x2718: "AUTH_SERVER_NAME",   // S→C: server name ("Origin")
+	0x2712: "AUTH_PLAYER_INFO",   // S→C: player name + stats summary
+	0x2715: "AUTH_UNKNOWN_2715",
+	0x2716: "AUTH_GAME_TOKEN",    // C→S: username + session token (game verify)
+	0x2717: "AUTH_UNKNOWN_2717",
 
 	// Main dispatch — handshake / login / core
 	0x271c: "MSG_INVITER_TIP",
 	0x271e: "MSG_INVITER_CHECK",
-	0x271f: "MSG_SERVER_HANDSHAKE",
+	0x271f: "MSG_HEARTBEAT_TICK",   // C→S keepalive every ~2sec, 4 bytes [5B 16 81 00]
 	0x2729: "MSG_ENTITY_STATE",
 	0x272a: "MSG_COMBAT_UPDATE",
 	0x272b: "MSG_PLAYER_FULL_SYNC",
@@ -100,8 +104,12 @@ var MsgNames = map[uint16]string{
 	0x272f: "MSG_PLAYER_ID",
 	0x2730: "MSG_PASSWORD_UPDATE",
 	0x2732: "MSG_CHARACTER_STATS",
+	0x2723: "MSG_PLAYER_FULL_DATA", // S→C: full character state (1624 bytes)
+	0x2725: "MSG_UNKNOWN_2725",
+	0x2731: "MSG_NPC_ENTITY_DATA",  // S→C: NPC/entity records (888 bytes each)
 	0x2733: "MSG_UNKNOWN_2733",
 	0x2735: "MSG_UNKNOWN_2735",
+	0x273b: "MSG_UNKNOWN_273B",
 
 	// Skills / combat
 	0x2738: "MSG_SKILL",
@@ -188,8 +196,10 @@ var MsgNames = map[uint16]string{
 	0x27ba: "MSG_UNKNOWN_27BA",
 	0x27bb: "MSG_SKILL_INTERRUPT",
 
+	0x27a0: "MSG_UNKNOWN_27A0",
+
 	// More unknowns
-	0x27c2: "MSG_MOVE_UPDATE",   // movement/position update (most frequent C→S packet)
+	0x27c2: "MSG_UNKNOWN_27C2",
 	0x27c3: "MSG_UNKNOWN_27C3",
 	0x27c4: "MSG_UNKNOWN_27C4",
 	0x27c5: "MSG_UNKNOWN_27C5",
@@ -201,10 +211,13 @@ var MsgNames = map[uint16]string{
 	0x27cc: "MSG_UNKNOWN_27CC",
 	0x27cd: "MSG_UNKNOWN_27CD",
 	0x27cf: "MSG_TARGETINFO",
+	0x27d2: "MSG_MOVE_UPDATE",    // C→S: position update (16 bytes: sub-type + x/y/z floats)
 	0x27d3: "MSG_UNKNOWN_27D3",
 	0x27d4: "MSG_UNKNOWN_27D4",
 	0x27d5: "MSG_UNKNOWN_27D5",
 	0x27d6: "MSG_UNKNOWN_27D6",
+	0x27d7: "MSG_GUILD_NAME",     // S→C: guild name + info
+	0x27d8: "MSG_UNKNOWN_27D8",
 	0x27d9: "MSG_UNKNOWN_27D9",
 	0x27da: "MSG_UNKNOWN_27DA",
 	0x27db: "MSG_UNKNOWN_27DB",
@@ -249,6 +262,7 @@ var MsgNames = map[uint16]string{
 	// Social / misc
 	0x2844: "MSG_UI_DATA",
 	0x2847: "MSG_UNKNOWN_2847",
+	0x2808: "MSG_UNKNOWN_2808",
 	0x2848: "MSG_HEARTBEAT",
 	0x2849: "MSG_INSTANCE_GROUP",
 	0x284a: "MSG_MARRIAGE",
