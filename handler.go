@@ -30,10 +30,8 @@ type HandlerOptions struct {
 	PreLimit         int
 	PostLimit        int
 	SendDelay        time.Duration
-	NoCharMode       bool
 	NoCharFaction    byte
 	DumpPayloadBytes int
-	DiscoverSendPost bool
 }
 
 const (
@@ -70,21 +68,25 @@ func (h *GameHandler) Handle() error {
 
 	log.Printf("[GAME] 0x2710 accepted user=%q token=%q tail=0x%02X account_id=%d", username, token, tail, session.AccountID)
 
-	noCharActive := h.opts.NoCharMode
+	latestChar, latestErr := h.store.GetLatestCharacterByAccount(ctx, session.AccountID)
+	if latestErr != nil {
+		return fmt.Errorf("probe existing characters account_id=%d: %w", session.AccountID, latestErr)
+	}
+
+	noCharActive := latestChar == nil
 	var accountLatestChar *store.Character
-	if !noCharActive {
-		latestChar, latestErr := h.store.GetLatestCharacterByAccount(ctx, session.AccountID)
-		if latestErr != nil {
-			log.Printf("[GAME] failed to probe existing characters account_id=%d: %v", session.AccountID, latestErr)
-		} else if latestChar != nil {
-			accountLatestChar = latestChar
-		}
+	if noCharActive {
+		log.Printf("[GAME] account_id=%d has no characters; entering create-role discovery flow", session.AccountID)
+	} else {
+		accountLatestChar = latestChar
+		log.Printf("[GAME] account_id=%d has character name=%q; entering normal character flow",
+			session.AccountID, accountLatestChar.Name)
 	}
 
 	prePackets := h.script.PreToken
 	if noCharActive {
 		var replaced bool
-		prePackets, replaced = h.patchPreScriptForNoChar(username)
+		prePackets, replaced = h.patchPreScriptForNoChar()
 		if replaced {
 			log.Printf("[GAME] patched pre-0x2716 AUTH_PLAYER_INFO for no-character flow (faction=%d)", h.opts.NoCharFaction)
 		} else {
@@ -249,30 +251,28 @@ func (h *GameHandler) discoveryLoop(session *store.Session, username string, tok
 			log.Printf("[GAME] 0x2716 accepted in discovery mode user=%q token=%q tail=0x%02X", username2, token2, tail2)
 		}
 
-		if h.opts.DiscoverSendPost {
-			postPackets := h.script.PostToken
-			selected := createdChar
-			if selected == nil {
-				ctx := context.Background()
-				lookedUp, lookupErr := h.store.GetCharacterByAccountAndName(ctx, session.AccountID, username2)
-				if lookupErr != nil {
-					log.Printf("[GAME] character lookup failed account_id=%d name=%q: %v", session.AccountID, username2, lookupErr)
-				} else {
-					selected = lookedUp
-				}
+		postPackets := h.script.PostToken
+		selected := createdChar
+		if selected == nil {
+			ctx := context.Background()
+			lookedUp, lookupErr := h.store.GetCharacterByAccountAndName(ctx, session.AccountID, username2)
+			if lookupErr != nil {
+				log.Printf("[GAME] character lookup failed account_id=%d name=%q: %v", session.AccountID, username2, lookupErr)
+			} else {
+				selected = lookedUp
 			}
-			if selected != nil {
-				postPackets = h.patchPostScriptForCharacter(postPackets, selected)
-				log.Printf("[GAME] patched post-0x2716 packets from DB character name=%q class=%d faction=%d level=%d",
-					selected.Name, selected.Class, selected.Faction, selected.Level)
-			}
-
-			if err := h.sendScript("post-0x2716", postPackets, h.opts.PostLimit); err != nil {
-				return fmt.Errorf("send post-0x2716 script: %w", err)
-			}
-			log.Printf("[GAME] discovery -> main loop transition after post-0x2716 replay")
-			return h.mainLoop()
 		}
+		if selected != nil {
+			postPackets = h.patchPostScriptForCharacter(postPackets, selected)
+			log.Printf("[GAME] patched post-0x2716 packets from DB character name=%q class=%d faction=%d level=%d",
+				selected.Name, selected.Class, selected.Faction, selected.Level)
+		}
+
+		if err := h.sendScript("post-0x2716", postPackets, h.opts.PostLimit); err != nil {
+			return fmt.Errorf("send post-0x2716 script: %w", err)
+		}
+		log.Printf("[GAME] discovery -> main loop transition after post-0x2716 replay")
+		return h.mainLoop()
 	}
 }
 
@@ -342,7 +342,7 @@ func (h *GameHandler) shouldDumpPayload(pkt *Packet) bool {
 	}
 }
 
-func (h *GameHandler) patchPreScriptForNoChar(username string) ([]scriptedPacket, bool) {
+func (h *GameHandler) patchPreScriptForNoChar() ([]scriptedPacket, bool) {
 	out := cloneScriptPackets(h.script.PreToken)
 	for i := range out {
 		if out[i].MsgType != MsgAuthPlayerInfo {

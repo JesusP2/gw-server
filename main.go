@@ -20,10 +20,8 @@ func main() {
 	preLimit := flag.Int("pre-limit", 0, "If >0, send only first N pre-0x2716 script packets")
 	postLimit := flag.Int("post-limit", 0, "If >0, send only first N post-0x2716 script packets")
 	sendDelayMS := flag.Int("send-delay-ms", 0, "If >0, delay this many ms between replay packets")
-	noCharMode := flag.Bool("no-char-mode", false, "Patch AUTH_PLAYER_INFO into no-character form and keep connection open for packet discovery")
 	noCharFaction := flag.Int("no-char-faction", 0, "Faction byte used by no-character AUTH_PLAYER_INFO (0=Sparta, 1=Athens)")
 	dumpBytes := flag.Int("dump-bytes", 0, "If >0, hex-dump up to this many bytes for selected inbound packets")
-	discoverSendPost := flag.Bool("discover-send-post", false, "In no-char-mode, replay post-0x2716 packets after receiving AUTH_GAME_TOKEN")
 	flag.Parse()
 
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
@@ -51,10 +49,8 @@ func main() {
 		PreLimit:         *preLimit,
 		PostLimit:        *postLimit,
 		SendDelay:        time.Duration(*sendDelayMS) * time.Millisecond,
-		NoCharMode:       *noCharMode,
 		NoCharFaction:    faction,
 		DumpPayloadBytes: *dumpBytes,
-		DiscoverSendPost: *discoverSendPost,
 	}
 
 	addr := fmt.Sprintf("%s:%d", *listen, *port)
@@ -77,10 +73,8 @@ func main() {
 	if opts.PreLimit > 0 || opts.PostLimit > 0 || opts.SendDelay > 0 {
 		fmt.Printf("  Replay Opts:    pre-limit=%d post-limit=%d delay=%s\n", opts.PreLimit, opts.PostLimit, opts.SendDelay)
 	}
-	if opts.NoCharMode {
-		fmt.Printf("  Mode:           no-char discovery (faction=%d, post-on-2716=%t, dump-bytes=%d)\n",
-			opts.NoCharFaction, opts.DiscoverSendPost, opts.DumpPayloadBytes)
-	} else if opts.DumpPayloadBytes > 0 {
+	fmt.Printf("  Mode:           auto character routing (no-char faction=%d)\n", opts.NoCharFaction)
+	if opts.DumpPayloadBytes > 0 {
 		fmt.Printf("  Dump Bytes:     %d\n", opts.DumpPayloadBytes)
 	}
 	fmt.Println("==============================================")
