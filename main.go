@@ -16,6 +16,7 @@ func main() {
 	authPort := flag.Int("auth-port", 5999, "Auth/server-list port")
 	loginPort := flag.Int("login-port", 1333, "Login server port")
 	gamePort := flag.Int("game-port", 13333, "Game server port")
+	authRemote := flag.String("auth-remote", "", "Override auth backend (e.g. localhost:15999). If empty, uses -remote")
 	listen := flag.String("listen", "0.0.0.0", "Listen address")
 	capture := flag.String("capture", "", "Record packets to binary capture file (.gwpk)")
 	dump := flag.String("dump", "", "Read and display a capture file, then exit")
@@ -28,7 +29,10 @@ func main() {
 		return
 	}
 
-	authRemote := fmt.Sprintf("%s:%d", *remote, *authPort)
+	authBackend := fmt.Sprintf("%s:%d", *remote, *authPort)
+	if *authRemote != "" {
+		authBackend = *authRemote
+	}
 	loginRemote := fmt.Sprintf("%s:%d", *remote, *loginPort)
 	gameRemote := fmt.Sprintf("%s:%d", *remote, *gamePort)
 	authListen := fmt.Sprintf("%s:%d", *listen, *authPort)
@@ -40,7 +44,7 @@ func main() {
 	fmt.Println("==============================================")
 	fmt.Println("  GodsWar Origin - MITM Packet Logger")
 	fmt.Println("==============================================")
-	fmt.Printf("  Auth:  %s -> %s\n", authListen, authRemote)
+	fmt.Printf("  Auth:  %s -> %s\n", authListen, authBackend)
 	fmt.Printf("  Login: %s -> %s\n", loginListen, loginRemote)
 	fmt.Printf("  Game:  %s -> %s\n", gameListen, gameRemote)
 	if *capture != "" {
@@ -65,7 +69,7 @@ func main() {
 		connType string
 	}
 	ports := []portConfig{
-		{authListen, authRemote, "AUTH"},
+		{authListen, authBackend, "AUTH"},
 		{loginListen, loginRemote, "LOGIN"},
 		{gameListen, gameRemote, "GAME"},
 	}
