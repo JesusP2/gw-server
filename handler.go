@@ -52,14 +52,11 @@ func (h *AuthHandler) Handle() error {
 	}
 	log.Printf("[AUTH] Sent AUTH_ACK (status=1)")
 
-	// Send AUTH_SERVER_NAME (0x2718) — one per server in the list
-	serverList := []string{h.serverName, "Olympus", "Tartarus"}
-	for i, name := range serverList {
-		if err := h.sendRaw(BuildServerName(name, uint32(i+1))); err != nil {
-			return fmt.Errorf("send SERVER_NAME: %w", err)
-		}
-		log.Printf("[AUTH] Sent SERVER_NAME (%s, index=%d)", name, i+1)
+	// Send AUTH_SERVER_NAME (0x2718)
+	if err := h.sendRaw(BuildServerName(h.serverName, 0)); err != nil {
+		return fmt.Errorf("send SERVER_NAME: %w", err)
 	}
+	log.Printf("[AUTH] Sent SERVER_NAME (%s)", h.serverName)
 
 	// State 1: Read LOGIN_DATA / SESSION_REQ in a loop.
 	// The client sends one LOGIN_DATA per server in the list, each expecting
