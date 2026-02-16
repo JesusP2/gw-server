@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 )
@@ -17,6 +19,8 @@ func main() {
 	loginPort := flag.Int("login-port", 1333, "Login server port")
 	gamePort := flag.Int("game-port", 13333, "Game server port")
 	authRemote := flag.String("auth-remote", "", "Override auth backend (e.g. localhost:15999). If empty, uses -remote")
+	loginRemoteOverride := flag.String("login-remote", "", "Override login backend (e.g. localhost:1333). If empty, uses -remote")
+	gameRemoteOverride := flag.String("game-remote", "", "Override game backend (e.g. localhost:13333). If empty, uses -remote")
 	listen := flag.String("listen", "0.0.0.0", "Listen address")
 	capture := flag.String("capture", "", "Record packets to binary capture file (.gwpk)")
 	dump := flag.String("dump", "", "Read and display a capture file, then exit")
@@ -34,10 +38,26 @@ func main() {
 		authBackend = *authRemote
 	}
 	loginRemote := fmt.Sprintf("%s:%d", *remote, *loginPort)
+	if *loginRemoteOverride != "" {
+		loginRemote = *loginRemoteOverride
+	}
 	gameRemote := fmt.Sprintf("%s:%d", *remote, *gamePort)
+	if *gameRemoteOverride != "" {
+		gameRemote = *gameRemoteOverride
+	}
 	authListen := fmt.Sprintf("%s:%d", *listen, *authPort)
 	loginListen := fmt.Sprintf("%s:%d", *listen, *loginPort)
 	gameListen := fmt.Sprintf("%s:%d", *listen, *gamePort)
+
+	if wouldSelfLoop(authListen, authBackend) {
+		log.Fatalf("Invalid AUTH routing: %s -> %s would proxy to itself", authListen, authBackend)
+	}
+	if wouldSelfLoop(loginListen, loginRemote) {
+		log.Fatalf("Invalid LOGIN routing: %s -> %s would proxy to itself", loginListen, loginRemote)
+	}
+	if wouldSelfLoop(gameListen, gameRemote) {
+		log.Fatalf("Invalid GAME routing: %s -> %s would proxy to itself. Use a different backend port, e.g. -game-remote localhost:31333", gameListen, gameRemote)
+	}
 
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 
@@ -120,5 +140,29 @@ func acceptLoop(listener net.Listener, remoteAddr string, connType string) {
 			return
 		}
 		go handleConnection(conn, remoteAddr, connType)
+	}
+}
+
+func wouldSelfLoop(listenAddr, remoteAddr string) bool {
+	_, listenPort, err1 := net.SplitHostPort(listenAddr)
+	remoteHost, remotePort, err2 := net.SplitHostPort(remoteAddr)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	if listenPort != remotePort {
+		return false
+	}
+
+	if p, err := strconv.Atoi(listenPort); err != nil || p <= 0 {
+		return false
+	}
+
+	host := strings.ToLower(strings.TrimSpace(remoteHost))
+	host = strings.Trim(host, "[]")
+	switch host {
+	case "", "localhost", "127.0.0.1", "0.0.0.0", "::1":
+		return true
+	default:
+		return strings.HasPrefix(host, "127.")
 	}
 }
