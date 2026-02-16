@@ -3,3 +3,5 @@ godswar-proxy
 *.gwpk
 godswar-auth
 *.db
+*.db-wal
+*.db-shm
