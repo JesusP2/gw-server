@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"time"
@@ -19,7 +20,7 @@ type AuthHandler struct {
 	reader     *PacketReader
 	store      store.Store
 	sessions   *SessionManager
-	serverName string
+	serverList []ServerEntry
 	gameHost   string
 	gamePort   uint16
 }
@@ -52,17 +53,27 @@ func (h *AuthHandler) Handle() error {
 	}
 	log.Printf("[AUTH] Sent AUTH_ACK (status=1)")
 
-	// Send AUTH_SERVER_NAME (0x2718)
-	if err := h.sendRaw(BuildServerName(h.serverName, 0)); err != nil {
-		return fmt.Errorf("send SERVER_NAME: %w", err)
+	serverList := h.serverList
+	if len(serverList) == 0 {
+		serverList = []ServerEntry{
+			{Name: "Origin", ID: 1},
+		}
 	}
-	log.Printf("[AUTH] Sent SERVER_NAME (%s)", h.serverName)
+
+	// Send AUTH_SERVER_NAME (0x2718) — one packet per entry.
+	for _, srv := range serverList {
+		if err := h.sendRaw(BuildServerName(srv.Name, srv.ID)); err != nil {
+			return fmt.Errorf("send SERVER_NAME: %w", err)
+		}
+		log.Printf("[AUTH] Sent SERVER_NAME (%s, id=%d)", srv.Name, srv.ID)
+	}
 
 	// State 1: Read LOGIN_DATA / SESSION_REQ in a loop.
 	// The client sends one LOGIN_DATA per server in the list, each expecting
 	// a SERVER_INFO reply. After receiving all SERVER_INFOs it sends SESSION_REQ.
 	var username string
 	var account *store.Account
+	loginDataCount := 0
 	ctx := context.Background()
 
 	for {
@@ -97,11 +108,17 @@ func (h *AuthHandler) Handle() error {
 				}
 			}
 
-			// Reply with SERVER_INFO for this server
-			if err := h.sendRaw(BuildServerInfo(h.serverName)); err != nil {
+			// Reply with SERVER_INFO aligned by LOGIN_DATA ordinal.
+			srv := serverList[0]
+			if loginDataCount < len(serverList) {
+				srv = serverList[loginDataCount]
+			}
+			loginDataCount++
+
+			if err := h.sendRaw(BuildServerInfo(srv.Name, srv.ID)); err != nil {
 				return fmt.Errorf("send SERVER_INFO: %w", err)
 			}
-			log.Printf("[AUTH] Sent SERVER_INFO (%s)", h.serverName)
+			log.Printf("[AUTH] Sent SERVER_INFO (%s, id=%d, idx=%d)", srv.Name, srv.ID, loginDataCount)
 
 		case MsgAuthSessionReq:
 			log.Printf("[AUTH] SESSION_REQ from %q", username)
@@ -115,12 +132,52 @@ sessionReq:
 
 	// Generate session token and send redirect
 	token := h.sessions.Generate(account.ID, username)
+	expiresAt := time.Now().Add(tokenExpiry)
+	if err := h.store.StoreSession(ctx, token, account.ID, username, expiresAt); err != nil {
+		return fmt.Errorf("persist session token: %w", err)
+	}
 	if err := h.sendRaw(BuildGameRedirect(h.gameHost, h.gamePort, token)); err != nil {
 		return fmt.Errorf("send GAME_REDIRECT: %w", err)
 	}
 	log.Printf("[AUTH] Sent GAME_REDIRECT -> %s:%d (token=%s)", h.gameHost, h.gamePort, token)
 
+	h.lingerAfterRedirect(username, token)
 	return nil
+}
+
+// lingerAfterRedirect keeps the auth socket open briefly after redirect.
+// The retail flow does not hard-close immediately, and some clients send
+// one more SESSION_REQ on this socket while switching to GAME.
+func (h *AuthHandler) lingerAfterRedirect(username, token string) {
+	_ = h.conn.SetDeadline(time.Now().Add(10 * time.Second))
+	for {
+		pkt, err := h.recvPacket()
+		if err != nil {
+			if err == io.EOF {
+				return
+			}
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				return
+			}
+			log.Printf("[AUTH] Post-redirect read error for %q: %v", username, err)
+			return
+		}
+
+		switch pkt.MsgType {
+		case MsgAuthSessionReq:
+			reqUser := ExtractUsername(pkt.Payload)
+			if reqUser == "" {
+				reqUser = username
+			}
+			log.Printf("[AUTH] Extra SESSION_REQ from %q, resending GAME_REDIRECT", reqUser)
+			if err := h.sendRaw(BuildGameRedirect(h.gameHost, h.gamePort, token)); err != nil {
+				log.Printf("[AUTH] Post-redirect resend failed for %q: %v", reqUser, err)
+				return
+			}
+		default:
+			log.Printf("[AUTH] Ignoring post-redirect packet 0x%04X (%d bytes)", pkt.MsgType, len(pkt.Payload))
+		}
+	}
 }
 
 // recvPacket reads raw bytes from the connection, decrypts them, and

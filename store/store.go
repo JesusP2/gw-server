@@ -42,6 +42,9 @@ type Store interface {
 	// GetCharactersByAccount returns all characters for the given account.
 	GetCharactersByAccount(ctx context.Context, accountID int64) ([]*Character, error)
 
+	// StoreSession persists a generated auth token for use by the game server.
+	StoreSession(ctx context.Context, token string, accountID int64, username string, expiresAt time.Time) error
+
 	// Close releases any resources held by the store.
 	Close() error
 }

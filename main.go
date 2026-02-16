@@ -18,9 +18,15 @@ func main() {
 	gameHost := flag.String("game-host", "127.1.1.110", "Game server IP sent in redirect")
 	gamePort := flag.Int("game-port", 13333, "Game server port sent in redirect")
 	serverName := flag.String("server-name", "Origin", "Server name shown to client")
+	serversSpec := flag.String("servers", "", `Comma-separated server list as "id:name" (example: "1:Origin,2:Olympus,3:Tartarus")`)
 	flag.Parse()
 
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
+
+	serverList, err := parseServerList(*serversSpec, *serverName)
+	if err != nil {
+		log.Fatalf("Invalid -servers value: %v", err)
+	}
 
 	fmt.Println("==============================================")
 	fmt.Println("  GodsWar Origin - Auth Server")
@@ -28,7 +34,7 @@ func main() {
 	fmt.Printf("  Listen:  %s:%d\n", *listen, *port)
 	fmt.Printf("  DB:      %s\n", *dbPath)
 	fmt.Printf("  Game:    %s:%d\n", *gameHost, *gamePort)
-	fmt.Printf("  Server:  %s\n", *serverName)
+	fmt.Printf("  Servers: %s\n", formatServerList(serverList))
 	fmt.Println("==============================================")
 
 	// Open database
@@ -44,7 +50,7 @@ func main() {
 
 	// Start auth server
 	addr := fmt.Sprintf("%s:%d", *listen, *port)
-	srv, err := NewServer(addr, db, sessions, *serverName, *gameHost, uint16(*gamePort))
+	srv, err := NewServer(addr, db, sessions, serverList, *gameHost, uint16(*gamePort))
 	if err != nil {
 		log.Fatalf("Failed to listen on %s: %v", addr, err)
 	}

@@ -7,18 +7,24 @@ import (
 	"godswar-auth/store"
 )
 
+// ServerEntry describes one auth server row shown in the client server list.
+type ServerEntry struct {
+	Name string
+	ID   byte
+}
+
 // Server is the auth TCP server.
 type Server struct {
 	listener   net.Listener
 	store      store.Store
 	sessions   *SessionManager
-	serverName string
+	serverList []ServerEntry
 	gameHost   string
 	gamePort   uint16
 }
 
 // NewServer creates a new auth server bound to the given address.
-func NewServer(addr string, s store.Store, sessions *SessionManager, serverName, gameHost string, gamePort uint16) (*Server, error) {
+func NewServer(addr string, s store.Store, sessions *SessionManager, serverList []ServerEntry, gameHost string, gamePort uint16) (*Server, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -27,7 +33,7 @@ func NewServer(addr string, s store.Store, sessions *SessionManager, serverName,
 		listener:   ln,
 		store:      s,
 		sessions:   sessions,
-		serverName: serverName,
+		serverList: serverList,
 		gameHost:   gameHost,
 		gamePort:   gamePort,
 	}, nil
@@ -68,7 +74,7 @@ func (s *Server) handleConn(conn net.Conn) {
 		reader:     &PacketReader{},
 		store:      s.store,
 		sessions:   s.sessions,
-		serverName: s.serverName,
+		serverList: s.serverList,
 		gameHost:   s.gameHost,
 		gamePort:   s.gamePort,
 	}

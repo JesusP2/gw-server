@@ -31,6 +31,18 @@ CREATE TABLE IF NOT EXISTS characters (
 	z          REAL NOT NULL DEFAULT 0,
 	created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS sessions (
+	token       TEXT PRIMARY KEY,
+	account_id  INTEGER NOT NULL REFERENCES accounts(id),
+	username    TEXT NOT NULL,
+	expires_at  TIMESTAMP NOT NULL,
+	consumed_at TIMESTAMP,
+	created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
 `
 
 // SQLiteStore implements Store using SQLite via modernc.org/sqlite (pure Go).
@@ -127,6 +139,23 @@ func (s *SQLiteStore) GetCharactersByAccount(ctx context.Context, accountID int6
 		chars = append(chars, c)
 	}
 	return chars, rows.Err()
+}
+
+func (s *SQLiteStore) StoreSession(ctx context.Context, token string, accountID int64, username string, expiresAt time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO sessions (token, account_id, username, expires_at, consumed_at, created_at)
+		 VALUES (?, ?, ?, ?, NULL, ?)
+		 ON CONFLICT(token) DO UPDATE SET
+		   account_id = excluded.account_id,
+		   username = excluded.username,
+		   expires_at = excluded.expires_at,
+		   consumed_at = NULL,
+		   created_at = excluded.created_at`,
+		token, accountID, username, expiresAt, time.Now())
+	if err != nil {
+		return fmt.Errorf("store session token for account %d: %w", accountID, err)
+	}
+	return nil
 }
 
 func (s *SQLiteStore) Close() error {

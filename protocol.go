@@ -4,12 +4,12 @@ import "encoding/binary"
 
 // Message type constants for the auth protocol.
 const (
-	MsgAuthLoginReq    = 0x0001
-	MsgAuthAck         = 0x0003
-	MsgAuthLoginData   = 0x0004
-	MsgAuthSessionReq  = 0x0006
-	MsgAuthServerInfo  = 0x0007
-	MsgAuthServerName  = 0x2718
+	MsgAuthLoginReq     = 0x0001
+	MsgAuthAck          = 0x0003
+	MsgAuthLoginData    = 0x0004
+	MsgAuthSessionReq   = 0x0006
+	MsgAuthServerInfo   = 0x0007
+	MsgAuthServerName   = 0x2718
 	MsgAuthGameRedirect = 0x2711
 )
 
@@ -24,35 +24,35 @@ func BuildAuthAck(status uint32) []byte {
 // BuildServerName constructs a 0x2718 AUTH_SERVER_NAME packet.
 // Payload: 44 bytes — char[32] name + 12 bytes flags.
 //
-// Layout:
+// Layout (from RE of MSG_GAMESERVER_INFO, 0x30-byte struct):
 //   +0x00  char[32]  server name
-//   +0x20  uint32    server index (unique per entry — client dedup key)
-//   +0x24  uint32    status flags (0x0101 = online)
-//   +0x28  uint32    extra flags  (observed 0x00010000)
-func BuildServerName(name string, index uint32) []byte {
+//   +0x20  uint32    unknown (must be 0 for server to be joinable)
+//   +0x24  uint8     server ID (map<unsigned char,...> key — CONFIRMED unique per server)
+//   +0x25  uint8     status (0x01 = online)
+//   +0x26  uint16    padding
+//   +0x28  uint32    extra flags (observed 0x00010000)
+func BuildServerName(name string, serverID byte) []byte {
 	payload := make([]byte, 44)
 	copy(payload[0:32], name)
-	binary.LittleEndian.PutUint32(payload[32:36], index)
-	payload[36] = 0x01
-	payload[37] = 0x01
-	payload[42] = 0x01
+	payload[36] = serverID
+	payload[37] = 0x01 // online status
+	payload[42] = 0x01 // flag
 	return BuildPacket(MsgAuthServerName, payload)
 }
 
 // BuildServerInfo constructs a 0x0007 AUTH_SERVER_INFO packet.
-// Payload: 80 bytes — 32 bytes padding + char[32] name + 16 bytes flags.
-// Matches captured layout exactly.
-func BuildServerInfo(name string) []byte {
+// Payload: 80 bytes — 32 bytes padding + char[32] name + 16 bytes control fields.
+func BuildServerInfo(name string, serverID byte) []byte {
 	payload := make([]byte, 80)
 	// +0x00: 32 bytes of zeros (padding / empty first field)
 	// +0x20: server name (32 bytes, null-padded)
 	copy(payload[32:64], name)
 	// +0x40: 00 00 00 00
-	// +0x44: 01 00 00 00 (status = online)
-	payload[68] = 0x01
+	// +0x44: server key/index used by client list map
+	payload[68] = serverID
 	// +0x48: 00 00 00 00
-	// +0x4C: 01 00 01 01 (flags)
-	payload[76] = 0x01
+	// +0x4C: status/flags
+	payload[76] = 0x01 // online
 	payload[78] = 0x01
 	payload[79] = 0x01
 	return BuildPacket(MsgAuthServerInfo, payload)
