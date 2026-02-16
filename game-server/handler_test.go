@@ -282,6 +282,45 @@ func TestParseRoleSelectPayload(t *testing.T) {
 	}
 }
 
+func TestFilterStarterPostPackets(t *testing.T) {
+	in := []scriptedPacket{
+		{MsgType: MsgPlayerFullData, Payload: []byte{1}},
+		{MsgType: 0x2859, Payload: []byte{2}},
+		{MsgType: 0x2731, Payload: []byte{3}},
+		{MsgType: 0x276A, Payload: []byte{4}}, // should be removed for starter path
+		{MsgType: 0x27FD, Payload: []byte{5}},
+		{MsgType: 0x27D4, Payload: []byte{7}},
+		{MsgType: 0x2746, Payload: []byte{8}},
+		{MsgType: 0x2748, Payload: []byte{6}},
+		{MsgType: MsgLoginComplete, Payload: []byte{}},
+	}
+	got := filterStarterPostPackets(in)
+	if len(got) != 8 {
+		t.Fatalf("filtered packet count: got %d want 8", len(got))
+	}
+	for _, pkt := range got {
+		if pkt.MsgType == 0x276A {
+			t.Fatalf("unexpected retained packet type 0x%04X", pkt.MsgType)
+		}
+	}
+}
+
+func TestFilterPreBootstrapPackets(t *testing.T) {
+	in := []scriptedPacket{
+		{MsgType: 0x2876, Payload: []byte{1}},
+		{MsgType: MsgAuthPlayerInfo, Payload: []byte{2}},
+		{MsgType: MsgRoleSelectTick, Payload: []byte{3}}, // should be removed
+		{MsgType: MsgRoleCreateResp, Payload: []byte{4}}, // should be removed
+	}
+	got := filterPreBootstrapPackets(in)
+	if len(got) != 2 {
+		t.Fatalf("filtered packet count: got %d want 2", len(got))
+	}
+	if got[0].MsgType != 0x2876 || got[1].MsgType != MsgAuthPlayerInfo {
+		t.Fatalf("unexpected retained pre packet types: 0x%04X 0x%04X", got[0].MsgType, got[1].MsgType)
+	}
+}
+
 func TestApplyBootstrapWorldFromFullData(t *testing.T) {
 	ch := &store.Character{}
 	payload := make([]byte, 0x40)

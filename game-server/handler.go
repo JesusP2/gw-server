@@ -9,7 +9,6 @@ import (
 	"log"
 	"math"
 	"net"
-	"sync"
 	"time"
 
 	"godswar-common/gwproto"
@@ -240,6 +239,7 @@ func (h *GameHandler) runLoginPhase() (*loginPhaseResult, error) {
 			log.Printf("[GAME] patched pre-0x2716 AUTH_PLAYER_INFO name from DB character name=%q", latestChar.Name)
 		}
 	}
+	prePackets = filterPreBootstrapPackets(prePackets)
 
 	if err := h.sendScript("pre-0x2716", prePackets, h.opts.PreLimit); err != nil {
 		return nil, fmt.Errorf("send pre-0x2716 script: %w", err)
@@ -388,6 +388,20 @@ func (h *GameHandler) patchPreScriptForCharacter(ch *store.Character) ([]scripte
 	return out, false
 }
 
+func filterPreBootstrapPackets(packets []scriptedPacket) []scriptedPacket {
+	filtered := make([]scriptedPacket, 0, len(packets))
+	for _, pkt := range packets {
+		switch pkt.MsgType {
+		case MsgAuthPlayerInfo, 0x2876: // AUTH_PLAYER_INFO + MSG_RESOURCE_HASH
+			filtered = append(filtered, pkt)
+		}
+	}
+	if len(filtered) == 0 {
+		return packets
+	}
+	return filtered
+}
+
 func (h *GameHandler) sendNoCharBootstrapPackets() error {
 	// Remote no-character flow emits one 0x2736 payload + one 0x2733 text packet
 	// before the client sends 0x2713 create-role.
@@ -495,8 +509,11 @@ func buildNoCharRoleTextPayload() []byte {
 }
 
 func (h *GameHandler) patchPostScriptForCharacter(packets []scriptedPacket, ch *store.Character, stats *store.CharacterStats) []scriptedPacket {
-	out := cloneScriptPackets(packets)
 	useStarterProfile := shouldUseStarterProfile(ch, stats)
+	if useStarterProfile {
+		packets = filterStarterPostPackets(packets)
+	}
+	out := cloneScriptPackets(packets)
 	appliedBootstrapWorld := false
 	for i := range out {
 		switch out[i].MsgType {
@@ -528,6 +545,24 @@ func shouldUseStarterProfile(ch *store.Character, stats *store.CharacterStats) b
 	}
 	// Keep level-1 starters local-authoritative instead of inheriting replayed remote state.
 	return stats.XP == 0
+}
+
+func filterStarterPostPackets(packets []scriptedPacket) []scriptedPacket {
+	filtered := make([]scriptedPacket, 0, len(packets))
+	for _, pkt := range packets {
+		switch pkt.MsgType {
+		// Keep protocol-critical world-enter packets and only strip replayed
+		// inventory slab packets that leak remote-character state.
+		case 0x276A:
+			continue
+		default:
+			filtered = append(filtered, pkt)
+		}
+	}
+	if len(filtered) == 0 {
+		return packets
+	}
+	return filtered
 }
 
 func patchPlayerFullDataPayload(payload []byte, ch *store.Character, stats *store.CharacterStats) {
@@ -614,62 +649,13 @@ func applyBootstrapWorldFromFullData(ch *store.Character, payload []byte) {
 	ch.Z = mathFloat32FromBits(binary.LittleEndian.Uint32(payload[0x3C:0x40]))
 }
 
-var (
-	starterFullDataOnce sync.Once
-	starterFullData     []byte
-)
-
-func loadStarterFullDataTemplate() []byte {
-	starterFullDataOnce.Do(func() {
-		candidates := []string{
-			"../captures/baseline_20260216/capture_20260216_115942.gwpk",
-			"captures/baseline_20260216/capture_20260216_115942.gwpk",
-		}
-		for _, path := range candidates {
-			recs, err := readCapture(path)
-			if err != nil {
-				continue
-			}
-			for _, rec := range recs {
-				if rec.ConnType != connGame || rec.Direction != dirS2C || rec.MsgType != MsgPlayerFullData {
-					continue
-				}
-				starterFullData = append([]byte(nil), rec.Payload...)
-				return
-			}
-		}
-	})
-	if len(starterFullData) == 0 {
-		return nil
-	}
-	return append([]byte(nil), starterFullData...)
-}
-
 func normalizeStarterPlayerFullDataPayload(payload []byte) {
 	// Only normalize full-sized player blobs. Tiny fixtures are unit-test templates.
 	if len(payload) < 0x200 {
 		return
 	}
 
-	world := make([]byte, 0)
-	if len(payload) >= 0x40 {
-		world = append(world, payload[0x30:0x40]...)
-	}
-
-	if template := loadStarterFullDataTemplate(); len(template) > 0 {
-		n := minInt(len(payload), len(template))
-		copy(payload[:n], template[:n])
-		for i := n; i < len(payload); i++ {
-			payload[i] = 0
-		}
-		if len(world) == 0 {
-			return
-		}
-		copy(payload[0x30:0x40], world)
-		return
-	}
-
-	// Fallback sanitization when starter template capture is unavailable.
+	// Sanitize tail sections that carry remote-derived progression/loadout state.
 	start := 0x140
 	end := len(payload)
 	if end > 8 {

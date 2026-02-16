@@ -245,6 +245,10 @@ Scope: `auth`, `game-server`, `proxy`, shared `common`, and stack scripts.
 - `[x]` Strengthen `0x2723`/`0x273B` patching with DB-backed character identity/state (ID, level, class/faction) while keeping capture-compatible world bootstrap data.
 - `[x]` Preserve world bootstrap map/entity compatibility by reading map/coords from captured `0x2723` into local state (instead of forcing DB default map `0`).
 - `[x]` Remove remote-item leakage for local starter characters: normalize level-1 `0x2723`/`0x273B` from starter template data (fallback sanitization) before DB field patching.
+- `[x]` Fix post-selection crash: restore protocol-critical starter bootstrap packets (`0x2746`, `0x27FD`, `0x27D4`) and filter only replayed `0x276A` slabs in starter path.
+- `[x]` Update stack default startup capture to baseline `captures/baseline_20260216/capture_20260216_115942.gwpk` (fallback to `captures/session1.gwpk`) for cleaner level-1 bootstrap.
+- `[x]` Set dual-proxy-friendly default client-facing ports in `run_local_stack.sh` (`6999`, `7333`, `23333`) and align auth redirect default to `AUTH_GAME_PORT=23333`.
+- `[x]` Fix phantom level-0 nameless character issue: sanitize pre-`0x2716` replay to bootstrap-only packets (`0x2876`, `0x2712`) and drop stale role-select/create replay packets (`0x2736`, `0x27B4`, etc.).
 - `[x]` Add regression tests for:
 - `[x]` startup extraction including `0x2859` + `0x2731` from real session capture
 - `[x]` role-select parsing with account/character dual-string payload
