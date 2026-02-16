@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"godswar-common/gwproto"
@@ -13,9 +14,11 @@ const (
 
 // Packet represents a single decoded game protocol message.
 type Packet struct {
-	Length  uint16 // total packet size including header
-	MsgType uint16 // message type (0x271f-0x2875 for game, small values for auth)
-	Payload []byte // raw payload bytes (length - 4)
+	Length   uint16 // total packet size including canonical 4-byte header
+	MsgType  uint16 // message type (0x271f-0x2875 for game, small values for auth)
+	RouteID  uint16 // optional route/channel prefix observed on some server streams
+	HasRoute bool   // true when packet decoded from route-prefixed frame
+	Payload  []byte // raw payload bytes (length - 4)
 }
 
 // Name returns the human-readable name for this message type.
@@ -28,36 +31,121 @@ func (p *Packet) Name() string {
 
 // PacketReader buffers a decrypted TCP stream and extracts complete packets.
 type PacketReader struct {
-	inner gwproto.Reader
+	buf         []byte
+	resyncDrops uint64
 }
 
 // Write appends decrypted data to the internal buffer.
 func (r *PacketReader) Write(data []byte) {
-	r.inner.Write(data)
+	r.buf = append(r.buf, data...)
 }
 
 // Peek returns up to the first n buffered bytes (copy).
 func (r *PacketReader) Peek(n int) []byte {
-	return r.inner.Peek(n)
+	if n <= 0 || len(r.buf) == 0 {
+		return nil
+	}
+	if n > len(r.buf) {
+		n = len(r.buf)
+	}
+	out := make([]byte, n)
+	copy(out, r.buf[:n])
+	return out
 }
 
 // Next extracts the next complete packet from the buffer, if available.
 // Returns nil, false if insufficient data for a complete packet.
 func (r *PacketReader) Next() (*Packet, bool) {
-	pkt, ok := r.inner.Next()
-	if !ok {
-		return nil, false
+	for {
+		if len(r.buf) < 4 {
+			return nil, false
+		}
+
+		// Primary format: [len(2)][msg(2)][payload...]
+		length := binary.LittleEndian.Uint16(r.buf[0:2])
+		if length >= HeaderSize && length <= MaxPacketSize {
+			msgType := binary.LittleEndian.Uint16(r.buf[2:4])
+			if !isLikelyMsgType(msgType) {
+				// Keep scanning; this is likely a false header while desynced.
+				goto tryRoute
+			}
+			if len(r.buf) < int(length) {
+				return nil, false
+			}
+			payload := make([]byte, int(length)-HeaderSize)
+			copy(payload, r.buf[HeaderSize:int(length)])
+			r.buf = r.buf[int(length):]
+			return &Packet{
+				Length:  length,
+				MsgType: msgType,
+				Payload: payload,
+			}, true
+		}
+
+		// Fallback format observed in live S→C streams:
+		// [route(2)][len(2)][msg(2)][payload...]
+		// where len keeps canonical semantics (4-byte header + payload).
+	tryRoute:
+		if len(r.buf) < 6 {
+			// Could still be a fragmented route-prefixed frame.
+			return nil, false
+		}
+		routeID := binary.LittleEndian.Uint16(r.buf[0:2])
+		length = binary.LittleEndian.Uint16(r.buf[2:4])
+		if isLikelyRouteID(routeID) && length >= HeaderSize && length <= MaxPacketSize {
+			msgType := binary.LittleEndian.Uint16(r.buf[4:6])
+			if !isLikelyMsgType(msgType) {
+				goto resync
+			}
+			total := int(length) + 2 // extra 2-byte route prefix
+			if len(r.buf) < total {
+				return nil, false
+			}
+			payload := make([]byte, int(length)-HeaderSize)
+			copy(payload, r.buf[6:total])
+			r.buf = r.buf[total:]
+			return &Packet{
+				Length:   length,
+				MsgType:  msgType,
+				RouteID:  routeID,
+				HasRoute: true,
+				Payload:  payload,
+			}, true
+		}
+
+		// Resync: drop one byte and keep scanning for a valid header.
+	resync:
+		r.buf = r.buf[1:]
+		r.resyncDrops++
 	}
-	return &Packet{
-		Length:  pkt.Length,
-		MsgType: pkt.MsgType,
-		Payload: pkt.Payload,
-	}, true
 }
 
 // Buffered returns the number of bytes waiting in the buffer.
 func (r *PacketReader) Buffered() int {
-	return r.inner.Buffered()
+	return len(r.buf)
+}
+
+// ResyncDrops returns how many bytes were discarded to recover framing.
+func (r *PacketReader) ResyncDrops() uint64 {
+	return r.resyncDrops
+}
+
+func isLikelyRouteID(routeID uint16) bool {
+	// Observed values are small (e.g. 0x0002). Keep this narrow to avoid
+	// false positives when recovering from corrupted/decrypted noise.
+	return routeID <= 0x0010
+}
+
+func isLikelyMsgType(msgType uint16) bool {
+	if msgType >= 0x2700 && msgType <= 0x2900 {
+		return true
+	}
+	switch msgType {
+	case 0x0001, 0x0003, 0x0004, 0x0006, 0x0007:
+		return true
+	default:
+		return false
+	}
 }
 
 // MsgNames maps message type IDs to human-readable names.

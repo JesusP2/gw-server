@@ -13,6 +13,15 @@ func buildTestPacket(msgType uint16, payload []byte) []byte {
 	return buf
 }
 
+func buildRoutedTestPacket(routeID uint16, msgType uint16, payload []byte) []byte {
+	buf := make([]byte, 2+HeaderSize+len(payload))
+	binary.LittleEndian.PutUint16(buf[0:2], routeID)
+	binary.LittleEndian.PutUint16(buf[2:4], uint16(HeaderSize+len(payload)))
+	binary.LittleEndian.PutUint16(buf[4:6], msgType)
+	copy(buf[6:], payload)
+	return buf
+}
+
 func TestPacketName(t *testing.T) {
 	p := &Packet{MsgType: 0x2711}
 	if got := p.Name(); got != "AUTH_GAME_REDIRECT" {
@@ -27,7 +36,7 @@ func TestPacketName(t *testing.T) {
 
 func TestPacketReaderSingleAndBuffered(t *testing.T) {
 	pr := &PacketReader{}
-	raw := buildTestPacket(0x1234, []byte{1, 2, 3})
+	raw := buildTestPacket(0x2711, []byte{1, 2, 3})
 	pr.Write(raw)
 
 	if pr.Buffered() != len(raw) {
@@ -38,7 +47,7 @@ func TestPacketReaderSingleAndBuffered(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected one packet")
 	}
-	if pkt.MsgType != 0x1234 || pkt.Length != uint16(len(raw)) {
+	if pkt.MsgType != 0x2711 || pkt.Length != uint16(len(raw)) {
 		t.Fatalf("unexpected packet decoded: %+v", pkt)
 	}
 	if pr.Buffered() != 0 {
@@ -47,8 +56,8 @@ func TestPacketReaderSingleAndBuffered(t *testing.T) {
 }
 
 func TestPacketReaderFragmentedAndMultiple(t *testing.T) {
-	p1 := buildTestPacket(0x1001, []byte{0xAA})
-	p2 := buildTestPacket(0x1002, []byte{0xBB, 0xCC})
+	p1 := buildTestPacket(0x2711, []byte{0xAA})
+	p2 := buildTestPacket(0x2712, []byte{0xBB, 0xCC})
 	stream := append(append([]byte{}, p1...), p2...)
 
 	pr := &PacketReader{}
@@ -64,11 +73,11 @@ func TestPacketReaderFragmentedAndMultiple(t *testing.T) {
 
 	pr.Write(stream[len(p1)-1:])
 	first, ok := pr.Next()
-	if !ok || first.MsgType != 0x1001 {
+	if !ok || first.MsgType != 0x2711 {
 		t.Fatalf("expected first packet, ok=%v pkt=%+v", ok, first)
 	}
 	second, ok := pr.Next()
-	if !ok || second.MsgType != 0x1002 {
+	if !ok || second.MsgType != 0x2712 {
 		t.Fatalf("expected second packet, ok=%v pkt=%+v", ok, second)
 	}
 }
@@ -88,5 +97,46 @@ func TestPacketReaderRejectsInvalidLength(t *testing.T) {
 	pr.Write(tooLarge)
 	if _, ok := pr.Next(); ok {
 		t.Fatalf("expected invalid too-large length to fail")
+	}
+}
+
+func TestPacketReaderRoutePrefixed(t *testing.T) {
+	pr := &PacketReader{}
+	raw := buildRoutedTestPacket(0x0002, 0x2725, []byte{1, 2, 3, 4})
+	pr.Write(raw)
+
+	pkt, ok := pr.Next()
+	if !ok {
+		t.Fatalf("expected routed packet")
+	}
+	if !pkt.HasRoute {
+		t.Fatalf("expected routed flag")
+	}
+	if pkt.RouteID != 0x0002 {
+		t.Fatalf("route id: got 0x%X want 0x0002", pkt.RouteID)
+	}
+	if pkt.MsgType != 0x2725 {
+		t.Fatalf("msg type: got 0x%X want 0x2725", pkt.MsgType)
+	}
+	if len(pkt.Payload) != 4 {
+		t.Fatalf("payload len: got %d want 4", len(pkt.Payload))
+	}
+}
+
+func TestPacketReaderResyncDropsGarbage(t *testing.T) {
+	pr := &PacketReader{}
+	garbage := []byte{0x88, 0x77}
+	raw := buildTestPacket(0x2715, []byte{0xAA, 0xBB})
+	pr.Write(append(garbage, raw...))
+
+	pkt, ok := pr.Next()
+	if !ok {
+		t.Fatalf("expected packet after resync")
+	}
+	if pkt.MsgType != 0x2715 {
+		t.Fatalf("msg type: got 0x%X want 0x2715", pkt.MsgType)
+	}
+	if pr.ResyncDrops() == 0 {
+		t.Fatalf("expected resync drops > 0")
 	}
 }

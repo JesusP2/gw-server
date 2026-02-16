@@ -120,6 +120,12 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 		if n > 0 {
 			bytesTotal.Add(uint64(n))
 
+			// Persist raw encrypted bytes. This guarantees we keep data even if
+			// packet decode state drifts later in the stream.
+			if globalRawRecorder != nil {
+				globalRawRecorder.RecordChunk(buf[:n], isC2S, connType)
+			}
+
 			// Log raw (encrypted) first chunk for debugging cipher issues
 			if firstChunk {
 				firstChunk = false
@@ -174,6 +180,9 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 					log.Printf("[%s] %s EOF with %d undecoded decrypted bytes (first %d):\n%s",
 						connType, direction, reader.Buffered(), dumpLen, hex.Dump(head))
 				}
+				if drops := reader.ResyncDrops(); drops > 0 {
+					log.Printf("[%s] %s parser resync dropped %d bytes", connType, direction, drops)
+				}
 				log.Printf("[%s] %s reached EOF", connType, direction)
 			} else {
 				log.Printf("[%s] %s read error: %v", connType, direction, err)
@@ -218,9 +227,13 @@ func logPacket(pkt *Packet, direction string, connType string) {
 	ts := time.Now().Format("15:04:05.000")
 
 	name := pkt.Name()
-
-	fmt.Printf("[%s] %s #%-5d len=%-4d 0x%04X %s\n",
-		ts, direction, num, pkt.Length, pkt.MsgType, name)
+	if pkt.HasRoute {
+		fmt.Printf("[%s] %s #%-5d len=%-4d route=0x%04X 0x%04X %s\n",
+			ts, direction, num, pkt.Length, pkt.RouteID, pkt.MsgType, name)
+	} else {
+		fmt.Printf("[%s] %s #%-5d len=%-4d 0x%04X %s\n",
+			ts, direction, num, pkt.Length, pkt.MsgType, name)
+	}
 
 	if len(pkt.Payload) > 0 {
 		dumpLen := len(pkt.Payload)

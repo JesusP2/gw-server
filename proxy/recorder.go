@@ -16,8 +16,10 @@ import (
 //	             + uint16 msg_type + uint32 payload_len + [payload_len]byte payload
 
 var captureMagic = [4]byte{'G', 'W', 'P', 'K'}
+var rawCaptureMagic = [4]byte{'G', 'W', 'R', 'W'}
 
 const captureVersion uint16 = 1
+const rawCaptureVersion uint16 = 1
 
 const (
 	DirC2S byte = 0
@@ -31,6 +33,7 @@ const (
 )
 
 var globalRecorder *Recorder
+var globalRawRecorder *RawRecorder
 
 func connTypeByte(s string) byte {
 	switch s {
@@ -109,5 +112,63 @@ func (r *Recorder) Close() error {
 		return err
 	}
 	log.Printf("[CAPTURE] Wrote %d packets to %s", r.cnt, r.f.Name())
+	return r.f.Close()
+}
+
+// RawRecorder writes encrypted TCP chunks to a binary capture file.
+//
+// File header: [4]byte magic "GWRW" + uint16 version
+// Per record:  int64 timestamp_ns + uint8 direction + uint8 conn_type
+//   - uint16 reserved + uint32 chunk_len + [chunk_len]byte chunk
+type RawRecorder struct {
+	mu  sync.Mutex
+	w   *bufio.Writer
+	f   *os.File
+	cnt uint64
+}
+
+func NewRawRecorder(path string) (*RawRecorder, error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	w := bufio.NewWriterSize(f, 64*1024)
+
+	// Write file header
+	w.Write(rawCaptureMagic[:])
+	binary.Write(w, binary.LittleEndian, rawCaptureVersion)
+
+	return &RawRecorder{f: f, w: w}, nil
+}
+
+func (r *RawRecorder) RecordChunk(chunk []byte, isC2S bool, connType string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var hdr [16]byte
+	binary.LittleEndian.PutUint64(hdr[0:8], uint64(time.Now().UnixNano()))
+	if isC2S {
+		hdr[8] = DirC2S
+	} else {
+		hdr[8] = DirS2C
+	}
+	hdr[9] = connTypeByte(connType)
+	// hdr[10:12] reserved for future flags.
+	binary.LittleEndian.PutUint32(hdr[12:16], uint32(len(chunk)))
+
+	r.w.Write(hdr[:])
+	if len(chunk) > 0 {
+		r.w.Write(chunk)
+	}
+	r.cnt++
+}
+
+func (r *RawRecorder) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.w.Flush(); err != nil {
+		return err
+	}
+	log.Printf("[RAW CAPTURE] Wrote %d chunks to %s", r.cnt, r.f.Name())
 	return r.f.Close()
 }

@@ -23,13 +23,19 @@ func main() {
 	gameRemoteOverride := flag.String("game-remote", "", "Override game backend (e.g. localhost:13333). If empty, uses -remote")
 	listen := flag.String("listen", "0.0.0.0", "Listen address")
 	capture := flag.String("capture", "", "Record packets to binary capture file (.gwpk)")
+	rawCapture := flag.String("raw-capture", "", "Record raw encrypted TCP chunks to binary capture file (.gwraw)")
 	dump := flag.String("dump", "", "Read and display a capture file, then exit")
+	dumpRaw := flag.String("dump-raw", "", "Read and display a raw chunk capture file, then exit")
 	dumpFull := flag.Bool("full", false, "In dump mode, show full hex payload for every packet")
 	flag.Parse()
 
 	// Dump mode: read a capture file and exit
 	if *dump != "" {
 		dumpCapture(*dump, *dumpFull)
+		return
+	}
+	if *dumpRaw != "" {
+		dumpRawCapture(*dumpRaw, *dumpFull)
 		return
 	}
 
@@ -70,6 +76,9 @@ func main() {
 	if *capture != "" {
 		fmt.Printf("  Capture: %s\n", *capture)
 	}
+	if *rawCapture != "" {
+		fmt.Printf("  Raw Capture: %s\n", *rawCapture)
+	}
 	fmt.Println("==============================================")
 
 	// Create recorder if capture file requested
@@ -80,6 +89,14 @@ func main() {
 		}
 		globalRecorder = rec
 		log.Printf("Recording packets to %s", *capture)
+	}
+	if *rawCapture != "" {
+		rawRec, err := NewRawRecorder(*rawCapture)
+		if err != nil {
+			log.Fatalf("Failed to create raw capture file: %v", err)
+		}
+		globalRawRecorder = rawRec
+		log.Printf("Recording raw chunks to %s", *rawCapture)
 	}
 
 	// Start all listeners
@@ -124,6 +141,9 @@ func main() {
 
 	if globalRecorder != nil {
 		globalRecorder.Close()
+	}
+	if globalRawRecorder != nil {
+		globalRawRecorder.Close()
 	}
 
 	totalBytes := bytesTotal.Load()
