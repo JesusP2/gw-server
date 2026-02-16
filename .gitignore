@@ -1,0 +1,17 @@
+.cache/
+.run/
+logs/
+.migration_work/
+.git-migration-backup/
+
+# Shared runtime artifacts
+*.log
+*.gwpk
+*.db
+*.db-shm
+*.db-wal
+
+# Go binaries from local builds
+auth/godswar-auth
+proxy/godswar-proxy
+game-server/godswar-game
