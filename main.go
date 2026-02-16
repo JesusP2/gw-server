@@ -17,7 +17,16 @@ func main() {
 	loginPort := flag.Int("login-port", 1333, "Login server port")
 	gamePort := flag.Int("game-port", 13333, "Game server port")
 	listen := flag.String("listen", "0.0.0.0", "Listen address")
+	capture := flag.String("capture", "", "Record packets to binary capture file (.gwpk)")
+	dump := flag.String("dump", "", "Read and display a capture file, then exit")
+	dumpFull := flag.Bool("full", false, "In dump mode, show full hex payload for every packet")
 	flag.Parse()
+
+	// Dump mode: read a capture file and exit
+	if *dump != "" {
+		dumpCapture(*dump, *dumpFull)
+		return
+	}
 
 	authRemote := fmt.Sprintf("%s:%d", *remote, *authPort)
 	loginRemote := fmt.Sprintf("%s:%d", *remote, *loginPort)
@@ -34,7 +43,20 @@ func main() {
 	fmt.Printf("  Auth:  %s -> %s\n", authListen, authRemote)
 	fmt.Printf("  Login: %s -> %s\n", loginListen, loginRemote)
 	fmt.Printf("  Game:  %s -> %s\n", gameListen, gameRemote)
+	if *capture != "" {
+		fmt.Printf("  Capture: %s\n", *capture)
+	}
 	fmt.Println("==============================================")
+
+	// Create recorder if capture file requested
+	if *capture != "" {
+		rec, err := NewRecorder(*capture)
+		if err != nil {
+			log.Fatalf("Failed to create capture file: %v", err)
+		}
+		globalRecorder = rec
+		log.Printf("Recording packets to %s", *capture)
+	}
 
 	// Start all listeners
 	type portConfig struct {
@@ -74,6 +96,10 @@ func main() {
 	log.Printf("Received %v, shutting down...", sig)
 	for _, ln := range listeners {
 		ln.Close()
+	}
+
+	if globalRecorder != nil {
+		globalRecorder.Close()
 	}
 
 	totalBytes := bytesTotal.Load()

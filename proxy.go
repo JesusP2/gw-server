@@ -151,6 +151,11 @@ func relay(src, dst net.Conn, state *connState, isC2S bool, connType string) {
 				}
 				logPacket(pkt, direction, connType)
 
+				// Record full packet to capture file
+				if globalRecorder != nil {
+					globalRecorder.Record(pkt, isC2S, connType)
+				}
+
 				// Check for rekeying (server→client direction only)
 				if !isC2S && RekeyMsgTypes[pkt.MsgType] {
 					handleRekey(pkt, state)

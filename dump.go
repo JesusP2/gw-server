@@ -1,0 +1,162 @@
+package main
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"time"
+)
+
+type captureRecord struct {
+	Timestamp time.Time
+	Direction byte
+	ConnType  byte
+	MsgType   uint16
+	Payload   []byte
+}
+
+func readCapture(path string) ([]captureRecord, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var magic [4]byte
+	var version uint16
+	if err := binary.Read(f, binary.LittleEndian, &magic); err != nil {
+		return nil, fmt.Errorf("reading magic: %w", err)
+	}
+	if magic != captureMagic {
+		return nil, fmt.Errorf("bad magic: %v (expected GWPK)", magic)
+	}
+	if err := binary.Read(f, binary.LittleEndian, &version); err != nil {
+		return nil, fmt.Errorf("reading version: %w", err)
+	}
+	if version != captureVersion {
+		return nil, fmt.Errorf("unsupported version: %d", version)
+	}
+
+	var records []captureRecord
+	var hdr [16]byte
+
+	for {
+		if _, err := io.ReadFull(f, hdr[:]); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				break
+			}
+			return nil, fmt.Errorf("reading record: %w", err)
+		}
+
+		tsNano := int64(binary.LittleEndian.Uint64(hdr[0:8]))
+		payloadLen := binary.LittleEndian.Uint32(hdr[12:16])
+
+		var payload []byte
+		if payloadLen > 0 {
+			payload = make([]byte, payloadLen)
+			if _, err := io.ReadFull(f, payload); err != nil {
+				return nil, fmt.Errorf("reading payload: %w", err)
+			}
+		}
+
+		records = append(records, captureRecord{
+			Timestamp: time.Unix(0, tsNano),
+			Direction: hdr[8],
+			ConnType:  hdr[9],
+			MsgType:   binary.LittleEndian.Uint16(hdr[10:12]),
+			Payload:   payload,
+		})
+	}
+
+	return records, nil
+}
+
+func dumpCapture(path string, full bool) {
+	records, err := readCapture(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	if len(records) == 0 {
+		fmt.Println("No packets in capture file.")
+		return
+	}
+
+	for i, rec := range records {
+		dir := "C→S"
+		if rec.Direction == DirS2C {
+			dir = "S→C"
+		}
+		conn := connTypeName(rec.ConnType)
+		name := fmt.Sprintf("UNKNOWN_%04X", rec.MsgType)
+		if n, ok := MsgNames[rec.MsgType]; ok {
+			name = n
+		}
+		totalLen := uint16(len(rec.Payload)) + HeaderSize
+
+		fmt.Printf("[%s] %s %-5s #%-5d len=%-4d 0x%04X %s\n",
+			rec.Timestamp.Format("15:04:05.000000"),
+			dir, conn, i+1, totalLen, rec.MsgType, name)
+
+		if full && len(rec.Payload) > 0 {
+			fmt.Print(hex.Dump(rec.Payload))
+		}
+	}
+
+	// Summary
+	fmt.Printf("\n========== Summary ==========\n")
+	fmt.Printf("Packets: %d\n", len(records))
+	if len(records) > 1 {
+		duration := records[len(records)-1].Timestamp.Sub(records[0].Timestamp)
+		fmt.Printf("Duration: %s\n", duration.Round(time.Millisecond))
+	}
+
+	type msgCount struct {
+		msgType uint16
+		count   int
+		c2s     int
+		s2c     int
+		bytes   int
+	}
+	counts := make(map[uint16]*msgCount)
+	var totalBytes int
+	for _, rec := range records {
+		mc, ok := counts[rec.MsgType]
+		if !ok {
+			mc = &msgCount{msgType: rec.MsgType}
+			counts[rec.MsgType] = mc
+		}
+		mc.count++
+		mc.bytes += len(rec.Payload) + HeaderSize
+		totalBytes += len(rec.Payload) + HeaderSize
+		if rec.Direction == DirC2S {
+			mc.c2s++
+		} else {
+			mc.s2c++
+		}
+	}
+
+	var sorted []*msgCount
+	for _, mc := range counts {
+		sorted = append(sorted, mc)
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].count > sorted[j].count
+	})
+
+	fmt.Printf("Total bytes: %d (%.1f KB)\n\n", totalBytes, float64(totalBytes)/1024)
+	fmt.Printf("%-8s %-30s %6s %6s %6s %8s\n", "MsgType", "Name", "Total", "C→S", "S→C", "Bytes")
+	fmt.Println("-------- ------------------------------ ------ ------ ------ --------")
+	for _, mc := range sorted {
+		name := fmt.Sprintf("UNKNOWN_%04X", mc.msgType)
+		if n, ok := MsgNames[mc.msgType]; ok {
+			name = n
+		}
+		fmt.Printf("0x%04X   %-30s %6d %6d %6d %8d\n",
+			mc.msgType, name, mc.count, mc.c2s, mc.s2c, mc.bytes)
+	}
+}
