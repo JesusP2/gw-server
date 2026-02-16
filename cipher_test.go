@@ -7,7 +7,8 @@ import (
 )
 
 // First 8 bytes verified by hand-tracing the decompiled formula:
-//   FUN_10006460: cVar1 = (cVar1 * 0x20 + (-3)) * cVar1 + 7
+//
+//	FUN_10006460: cVar1 = (cVar1 * 0x20 + (-3)) * cVar1 + 7
 var clientTable1First8 = []byte{0x1F, 0xCA, 0x29, 0xAC, 0x03, 0x1E, 0x2D, 0xA0}
 var clientTable2First8 = []byte{0x3F, 0x50, 0x95, 0x8A, 0x23, 0xFC, 0x49, 0x86}
 
