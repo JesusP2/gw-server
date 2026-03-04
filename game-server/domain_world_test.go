@@ -15,6 +15,7 @@ func TestBuildNPCVisualPayloadUsesModelName(t *testing.T) {
 		X:         123.5,
 		Y:         -77.25,
 		Z:         3.5,
+		Heading:   1.7,
 	}
 
 	payload := buildNPCVisualPayload(npc.EntityID, npc)
@@ -35,6 +36,9 @@ func TestBuildNPCVisualPayloadUsesModelName(t *testing.T) {
 	}
 	if got := binary.LittleEndian.Uint32(payload[24:28]); got != mathFloat32Bits(npc.X) {
 		t.Fatalf("x bits: got 0x%08X want 0x%08X", got, mathFloat32Bits(npc.X))
+	}
+	if got := binary.LittleEndian.Uint32(payload[28:32]); got != mathFloat32Bits(npc.Heading) {
+		t.Fatalf("heading bits: got 0x%08X want 0x%08X", got, mathFloat32Bits(npc.Heading))
 	}
 	if got := binary.LittleEndian.Uint32(payload[32:36]); got != mathFloat32Bits(npc.Y) {
 		t.Fatalf("y bits: got 0x%08X want 0x%08X", got, mathFloat32Bits(npc.Y))

@@ -327,7 +327,7 @@ func buildNPCVisualPayload(entityID uint32, npc store.WorldNPCSpawn) []byte {
 	// payload[12:20] remain zero for static NPCs.
 	binary.LittleEndian.PutUint32(payload[20:24], npcMapType)
 	binary.LittleEndian.PutUint32(payload[24:28], mathFloat32Bits(npc.X))
-	// payload[28:32] remains zero (reserved/heading in captures).
+	binary.LittleEndian.PutUint32(payload[28:32], mathFloat32Bits(npc.Heading))
 	binary.LittleEndian.PutUint32(payload[32:36], mathFloat32Bits(npc.Y))
 	binary.LittleEndian.PutUint32(payload[36:40], mathFloat32Bits(npc.Z))
 

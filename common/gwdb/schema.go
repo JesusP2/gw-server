@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-const LatestSchemaVersion = 4
+const LatestSchemaVersion = 5
 
 type migration struct {
 	version int
@@ -254,6 +254,12 @@ var migrations = []migration{
 				SET map_id = 0
 			  WHERE map_id >= 1000
 			    AND map_id NOT IN (SELECT map_id FROM world_maps)`,
+		},
+	},
+	{
+		version: 5,
+		steps: []string{
+			`ALTER TABLE npc_spawns ADD COLUMN heading REAL NOT NULL DEFAULT 0`,
 		},
 	},
 }

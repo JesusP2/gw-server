@@ -66,6 +66,7 @@ type npcSpawnRecord struct {
 	X          float32
 	Y          float32
 	Z          float32
+	Heading    float32
 	RespawnSec int
 	Source     string
 }
@@ -192,15 +193,15 @@ func (s *SQLiteStore) EnsureWorldStaticData(ctx context.Context, clientRoot stri
 	}
 
 	npcSpawnStmt, err := tx.PrepareContext(ctx, `INSERT INTO npc_spawns(
-		entity_id, map_id, map_index, npc_key, spawn_name, x, y, z, respawn_sec, source, updated_at
-	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
+		entity_id, map_id, map_index, npc_key, spawn_name, x, y, z, heading, respawn_sec, source, updated_at
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
 	if err != nil {
 		return nil, fmt.Errorf("prepare npc_spawns insert: %w", err)
 	}
 	defer npcSpawnStmt.Close()
 	for _, npc := range data.NPCSpawns {
 		if _, err := npcSpawnStmt.ExecContext(ctx,
-			npc.EntityID, npc.MapID, npc.MapIndex, npc.NPCKey, npc.SpawnName, npc.X, npc.Y, npc.Z, npc.RespawnSec, npc.Source); err != nil {
+			npc.EntityID, npc.MapID, npc.MapIndex, npc.NPCKey, npc.SpawnName, npc.X, npc.Y, npc.Z, npc.Heading, npc.RespawnSec, npc.Source); err != nil {
 			return nil, fmt.Errorf("insert npc_spawn entity=%d: %w", npc.EntityID, err)
 		}
 	}
@@ -300,7 +301,7 @@ func (s *SQLiteStore) ListNPCSpawnsByMap(ctx context.Context, mapID int, limit i
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT s.entity_id, s.map_id, s.map_index, s.npc_key, s.spawn_name,
-		        COALESCE(t.display_name, ''), COALESCE(t.sex, 0), COALESCE(t.mesh_name, ''), s.x, s.y, s.z,
+		        COALESCE(t.display_name, ''), COALESCE(t.sex, 0), COALESCE(t.mesh_name, ''), s.x, s.y, s.z, s.heading,
 		        COALESCE(t.avatar_mainhand, 0), COALESCE(t.avatar_twohand, 0)
 		 FROM npc_spawns s
 		 LEFT JOIN npc_templates t ON t.npc_key = s.npc_key
@@ -319,7 +320,7 @@ func (s *SQLiteStore) ListNPCSpawnsByMap(ctx context.Context, mapID int, limit i
 		var entityID int64
 		if err := rows.Scan(
 			&entityID, &rec.MapID, &rec.MapIndex, &rec.NPCKey, &rec.SpawnName,
-			&rec.DisplayName, &rec.Sex, &rec.ModelName, &rec.X, &rec.Y, &rec.Z, &rec.MainHandID, &rec.TwoHandID,
+			&rec.DisplayName, &rec.Sex, &rec.ModelName, &rec.X, &rec.Y, &rec.Z, &rec.Heading, &rec.MainHandID, &rec.TwoHandID,
 		); err != nil {
 			return nil, fmt.Errorf("scan npc spawn: %w", err)
 		}
@@ -421,7 +422,9 @@ func loadWorldStaticDataset(clientRoot string) (*worldStaticDataset, error) {
 
 	npcTemplateByKey := parseNPCTemplates(npcCfg, npcNames)
 	mobTemplates, mapDefaultMobTemplate := parseMobTemplates(clientRoot, mapRecords)
-	npcSpawns := parseNPCSpawnsFromQuests(quests, mapByIndex, npcTemplateByKey)
+	questNPCSpawns := parseNPCSpawnsFromQuests(quests, mapByIndex, npcTemplateByKey)
+	sceneNPCSpawns := parseNPCSpawnsFromScenes(clientRoot, mapRecords, npcTemplateByKey)
+	npcSpawns := mergeNPCSpawnsUsingQuestCoords(questNPCSpawns, sceneNPCSpawns)
 	mobSpawns := parseMobSpawnsFromQuestsAndAddresses(clientRoot, quests, mapRecords, mapDefaultMobTemplate)
 
 	ensureNPCTemplatesForSpawns(npcTemplateByKey, npcSpawns)
@@ -563,11 +566,13 @@ func parseNPCTemplates(npcCfg map[string]map[string]string, npcNames map[string]
 		if display == "" {
 			display = npcKey
 		}
-		meshName := strings.TrimSpace(values["MeshName"])
-		if meshName == "" || strings.EqualFold(meshName, "null") {
-			// Client world/object spawns reference the full NPC section key
-			// (e.g. "Athens_021_FemMale3"), not the shortened npc_key.
-			meshName = strings.TrimSpace(sectionName)
+		// For world-entity spawn packets (0x2724), the client expects the full
+		// NPC section key (e.g. "Athens_021_FemMale3"), not raw mesh filenames.
+		// Some templates ship MeshName values like "*.jcs" that crash rendering
+		// when used as entity names.
+		meshName := strings.TrimSpace(sectionName)
+		if meshName == "" {
+			meshName = strings.TrimSpace(values["MeshName"])
 		}
 		out[npcKey] = npcTemplateRecord{
 			NPCKey:             npcKey,
@@ -672,6 +677,257 @@ func parseMobTemplates(clientRoot string, maps []worldMapRecord) ([]mobTemplateR
 	return out, defaultByMapIndex
 }
 
+func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) []npcSpawnRecord {
+	if len(sceneSpawns) == 0 {
+		return questSpawns
+	}
+	type mk struct {
+		MapID  int
+		NPCKey string
+	}
+	sceneByKey := make(map[mk]npcSpawnRecord, len(sceneSpawns))
+	for _, rec := range sceneSpawns {
+		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
+		if _, exists := sceneByKey[key]; !exists {
+			sceneByKey[key] = rec
+		}
+	}
+
+	out := make([]npcSpawnRecord, 0, len(questSpawns)+len(sceneSpawns)/4)
+	covered := make(map[mk]struct{}, len(questSpawns))
+	for _, rec := range questSpawns {
+		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
+		covered[key] = struct{}{}
+		// Keep quest/live-build coordinates authoritative.
+		// Only enrich heading from scene packs when available.
+		if sceneRec, ok := sceneByKey[key]; ok {
+			rec.Heading = sceneRec.Heading
+		}
+		out = append(out, rec)
+	}
+
+	// Add scene-only NPC keys as fallback so maps with sparse quest anchors
+	// can still expose additional static actors.
+	for key, rec := range sceneByKey {
+		if _, ok := covered[key]; ok {
+			continue
+		}
+		rec.Source = "scene_npc_fallback"
+		out = append(out, rec)
+	}
+	return out
+}
+
+func parseNPCSpawnsFromScenes(
+	clientRoot string,
+	maps []worldMapRecord,
+	npcTemplates map[string]npcTemplateRecord,
+) []npcSpawnRecord {
+	roots := discoverSceneRoots(clientRoot)
+	if len(roots) == 0 {
+		return nil
+	}
+
+	best := []npcSpawnRecord(nil)
+	for _, root := range roots {
+		spawns := parseNPCSpawnsFromSceneRoot(root, maps, npcTemplates)
+		if len(spawns) > len(best) {
+			best = spawns
+		}
+	}
+	return best
+}
+
+func discoverSceneRoots(clientRoot string) []string {
+	candidates := []string{
+		filepath.Join(clientRoot, "Scene"),
+		filepath.Join(clientRoot, "scene"),
+		filepath.Join(clientRoot, "gw-og", "Server Files (Compiled)", "gameserver", "Scene"),
+		filepath.Join(clientRoot, "..", "gw-og", "Server Files (Compiled)", "gameserver", "Scene"),
+		filepath.Join(clientRoot, "Server Files (Compiled)", "gameserver", "Scene"),
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		clean := filepath.Clean(candidate)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		stat, err := os.Stat(clean)
+		if err != nil || !stat.IsDir() {
+			continue
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
+	}
+	return out
+}
+
+func parseNPCSpawnsFromSceneRoot(
+	sceneRoot string,
+	maps []worldMapRecord,
+	npcTemplates map[string]npcTemplateRecord,
+) []npcSpawnRecord {
+	type key struct {
+		MapID  int
+		NPCKey string
+		X      float32
+		Y      float32
+	}
+	seen := map[key]npcSpawnRecord{}
+
+	for _, mapRec := range maps {
+		npcFiles := collectSceneNPCFiles(sceneRoot, mapRec.MapName)
+		for _, npcFile := range npcFiles {
+			cfg, err := parseINIFile(npcFile)
+			if err != nil {
+				continue
+			}
+			sections := orderedSceneNPCSections(cfg)
+			if sectionCount := parseIntDefault(cfg["default"]["count"], 0); sectionCount > 0 && sectionCount < len(sections) {
+				sections = sections[:sectionCount]
+			}
+			for _, section := range sections {
+				values := cfg[section]
+				npcKey, ok := parseNPCKeyFromSceneScript(values["Script"])
+				if !ok {
+					continue
+				}
+				x := float32(parseFloatDefault(values["X"], 0))
+				y := float32(parseFloatDefault(values["Z"], 0))
+				z := float32(parseFloatDefault(values["Y"], 0))
+				heading := float32(parseFloatDefault(values["Atan2"], 0))
+				name := npcKey
+				if tmpl, ok := npcTemplates[npcKey]; ok && strings.TrimSpace(tmpl.DisplayName) != "" {
+					name = strings.TrimSpace(tmpl.DisplayName)
+				}
+
+				rec := npcSpawnRecord{
+					MapID:      mapRec.MapID,
+					MapIndex:   mapRec.MapIndex,
+					NPCKey:     npcKey,
+					SpawnName:  name,
+					X:          x,
+					Y:          y,
+					Z:          z,
+					Heading:    heading,
+					RespawnSec: 0,
+					Source:     "scene_npc",
+				}
+				seen[key{MapID: rec.MapID, NPCKey: rec.NPCKey, X: rec.X, Y: rec.Y}] = rec
+			}
+		}
+	}
+
+	out := make([]npcSpawnRecord, 0, len(seen))
+	for _, rec := range seen {
+		out = append(out, rec)
+	}
+	return out
+}
+
+func collectSceneNPCFiles(sceneRoot string, mapName string) []string {
+	sceneMapDir := resolveSceneMapDir(sceneRoot, mapName)
+	if sceneMapDir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(sceneMapDir)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, 10)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(strings.ToLower(name), ".ini") {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToUpper(name), "NPC") {
+			continue
+		}
+		out = append(out, filepath.Join(sceneMapDir, name))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func resolveSceneMapDir(sceneRoot string, mapName string) string {
+	exact := filepath.Join(sceneRoot, mapName)
+	if stat, err := os.Stat(exact); err == nil && stat.IsDir() {
+		return exact
+	}
+	entries, err := os.ReadDir(sceneRoot)
+	if err != nil {
+		return ""
+	}
+	target := strings.ToLower(strings.TrimSpace(mapName))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(entry.Name())) == target {
+			return filepath.Join(sceneRoot, entry.Name())
+		}
+	}
+	return ""
+}
+
+func orderedSceneNPCSections(cfg map[string]map[string]string) []string {
+	sections := make([]string, 0, len(cfg))
+	for section := range cfg {
+		if strings.EqualFold(section, "default") {
+			continue
+		}
+		sections = append(sections, section)
+	}
+	sort.Slice(sections, func(i, j int) bool {
+		ni, okI := parseSceneNPCSectionIndex(sections[i])
+		nj, okJ := parseSceneNPCSectionIndex(sections[j])
+		if okI && okJ && ni != nj {
+			return ni < nj
+		}
+		if okI != okJ {
+			return okI
+		}
+		return sections[i] < sections[j]
+	})
+	return sections
+}
+
+func parseSceneNPCSectionIndex(section string) (int, bool) {
+	section = strings.TrimSpace(section)
+	if len(section) < 4 {
+		return 0, false
+	}
+	if !strings.EqualFold(section[:3], "NPC") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(section[3:])
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func parseNPCKeyFromSceneScript(script string) (string, bool) {
+	script = strings.TrimSpace(script)
+	if script == "" {
+		return "", false
+	}
+	parts := strings.Split(script, ".")
+	last := strings.TrimSpace(parts[len(parts)-1])
+	if last == "" {
+		return "", false
+	}
+	key := deriveNPCKey(last)
+	if key == "" {
+		return "", false
+	}
+	return key, true
+}
+
 func parseNPCSpawnsFromQuests(
 	quests []questEntry,
 	mapByIndex map[int]worldMapRecord,
@@ -708,6 +964,7 @@ func parseNPCSpawnsFromQuests(
 			X:          x,
 			Y:          y,
 			Z:          0,
+			Heading:    0,
 			RespawnSec: 0,
 			Source:     source,
 		}

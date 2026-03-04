@@ -88,6 +88,7 @@ type WorldNPCSpawn struct {
 	X           float32
 	Y           float32
 	Z           float32
+	Heading     float32
 	MainHandID  int
 	TwoHandID   int
 }
