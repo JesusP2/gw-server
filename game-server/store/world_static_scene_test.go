@@ -219,11 +219,19 @@ func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T)
 			MapID: 0, MapIndex: 0, NPCKey: "Athens_017",
 			X: 21, Y: -23, Z: 0, Heading: 1.7, Source: "quest_giver",
 		},
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_030",
+			X: 165, Y: -93, Z: 0, Heading: 6.1, Source: "scene_npc_fallback",
+		},
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_038",
+			X: 54, Y: -96, Z: 0, Heading: 1.7, Source: "quest_giver",
+		},
 	}
 
 	got := dedupeNPCSpawnsByMapAndKeyWithHints(in)
-	if len(got) != 2 {
-		t.Fatalf("expected 2 records, got %d", len(got))
+	if len(got) != 4 {
+		t.Fatalf("expected 4 records, got %d", len(got))
 	}
 
 	byKey := map[string]npcSpawnRecord{}
@@ -235,7 +243,10 @@ func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T)
 	if math.Abs(float64(meletiou.X-16.0)) > 0.01 || math.Abs(float64(meletiou.Y-(-31.0))) > 0.01 {
 		t.Fatalf("Athens_001 override mismatch: %+v", meletiou)
 	}
-	if math.Abs(float64(meletiou.Heading-4.712389)) > 0.01 {
+	if math.Abs(float64(meletiou.Z-1.5707964)) > 0.01 {
+		t.Fatalf("Athens_001 z/facing override mismatch: %+v", meletiou)
+	}
+	if math.Abs(float64(meletiou.Heading-1.5707964)) > 0.01 {
 		t.Fatalf("Athens_001 heading override mismatch: %+v", meletiou)
 	}
 	if meletiou.Source != "manual_npc_override" {
@@ -246,10 +257,29 @@ func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T)
 	if math.Abs(float64(europa.X-20.0)) > 0.01 || math.Abs(float64(europa.Y-(-21.0))) > 0.01 {
 		t.Fatalf("Athens_017 override mismatch: %+v", europa)
 	}
+	if math.Abs(float64(europa.Z-3.1415927)) > 0.01 {
+		t.Fatalf("Athens_017 z/facing override mismatch: %+v", europa)
+	}
 	if math.Abs(float64(europa.Heading-3.1415927)) > 0.01 {
 		t.Fatalf("Athens_017 heading override mismatch: %+v", europa)
 	}
 	if europa.Source != "manual_npc_override" {
 		t.Fatalf("Athens_017 source mismatch: %+v", europa)
+	}
+
+	instanceSupervisor := byKey["Athens_030"]
+	if math.Abs(float64(instanceSupervisor.X-53.0)) > 0.01 || math.Abs(float64(instanceSupervisor.Y-(-93.0))) > 0.01 {
+		t.Fatalf("Athens_030 position override mismatch: %+v", instanceSupervisor)
+	}
+	if instanceSupervisor.Source != "manual_npc_override" {
+		t.Fatalf("Athens_030 source mismatch: %+v", instanceSupervisor)
+	}
+
+	questSupervisor := byKey["Athens_038"]
+	if math.Abs(float64(questSupervisor.Z-1.7)) > 0.01 || math.Abs(float64(questSupervisor.Heading-1.7)) > 0.01 {
+		t.Fatalf("Athens_038 facing override mismatch: %+v", questSupervisor)
+	}
+	if questSupervisor.Source != "manual_npc_override" {
+		t.Fatalf("Athens_038 source mismatch: %+v", questSupervisor)
 	}
 }

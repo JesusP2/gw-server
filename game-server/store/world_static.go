@@ -754,9 +754,15 @@ var npcSpawnOverridesByMapID = map[int]map[string]npcSpawnOverride{
 	0: {
 		// User-validated Athens placement fixes.
 		// Heading is radians (Atan2-style), not degrees.
-		// Europa: 180deg = pi. Meletiou: 90deg to Europa's right = 270deg = 3pi/2.
-		"Athens_001": {X: 16.0, Y: -31.0, Z: 0.0, Heading: 4.712389, SetHeading: true},
-		"Athens_017": {X: 20.0, Y: -21.0, Z: 0.0, Heading: 3.1415927, SetHeading: true},
+		// Europa: 180deg = pi. Meletiou: 90deg to Europa's right.
+		//
+		// Legacy client path quirk: certain NPC archetypes consume facing from the
+		// visual packet's third scalar slot (mapped from Z in our record) rather
+		// than the explicit heading scalar. Keep both aligned.
+		"Athens_001": {X: 16.0, Y: -31.0, Z: 1.5707964, Heading: 1.5707964, SetHeading: true},
+		"Athens_017": {X: 20.0, Y: -21.0, Z: 3.1415927, Heading: 3.1415927, SetHeading: true},
+		"Athens_030": {X: 53.0, Y: -93.0, Z: 0.0, Heading: 6.1, SetHeading: true},
+		"Athens_038": {X: 54.0, Y: -96.0, Z: 1.7, Heading: 1.7, SetHeading: true},
 	},
 }
 
