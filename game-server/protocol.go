@@ -15,6 +15,7 @@ const (
 	MsgPlayerFullData = gwproto.MsgPlayerFullData
 	MsgPlayerBrief    = 0x273B
 	MsgOpenViewMapID  = 0x2859
+	MsgEntityVisual   = 0x2724
 	MsgNPCEntityData  = 0x2731
 	MsgEntityData     = 0x272D
 	MsgUnknown2746    = 0x2746

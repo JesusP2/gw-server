@@ -300,7 +300,7 @@ func (s *SQLiteStore) ListNPCSpawnsByMap(ctx context.Context, mapID int, limit i
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT s.entity_id, s.map_id, s.map_index, s.npc_key, s.spawn_name,
-		        COALESCE(t.display_name, ''), COALESCE(t.sex, 0), s.x, s.y, s.z,
+		        COALESCE(t.display_name, ''), COALESCE(t.sex, 0), COALESCE(t.mesh_name, ''), s.x, s.y, s.z,
 		        COALESCE(t.avatar_mainhand, 0), COALESCE(t.avatar_twohand, 0)
 		 FROM npc_spawns s
 		 LEFT JOIN npc_templates t ON t.npc_key = s.npc_key
@@ -319,7 +319,7 @@ func (s *SQLiteStore) ListNPCSpawnsByMap(ctx context.Context, mapID int, limit i
 		var entityID int64
 		if err := rows.Scan(
 			&entityID, &rec.MapID, &rec.MapIndex, &rec.NPCKey, &rec.SpawnName,
-			&rec.DisplayName, &rec.Sex, &rec.X, &rec.Y, &rec.Z, &rec.MainHandID, &rec.TwoHandID,
+			&rec.DisplayName, &rec.Sex, &rec.ModelName, &rec.X, &rec.Y, &rec.Z, &rec.MainHandID, &rec.TwoHandID,
 		); err != nil {
 			return nil, fmt.Errorf("scan npc spawn: %w", err)
 		}
@@ -563,6 +563,12 @@ func parseNPCTemplates(npcCfg map[string]map[string]string, npcNames map[string]
 		if display == "" {
 			display = npcKey
 		}
+		meshName := strings.TrimSpace(values["MeshName"])
+		if meshName == "" || strings.EqualFold(meshName, "null") {
+			// Client world/object spawns reference the full NPC section key
+			// (e.g. "Athens_021_FemMale3"), not the shortened npc_key.
+			meshName = strings.TrimSpace(sectionName)
+		}
 		out[npcKey] = npcTemplateRecord{
 			NPCKey:             npcKey,
 			DisplayName:        display,
@@ -587,7 +593,7 @@ func parseNPCTemplates(npcCfg map[string]map[string]string, npcNames map[string]
 			AvatarEffectAssist: parseIntDefault(values["avatar_effect_assistantweapon"], 0),
 			VisualRange:        parseFloatDefault(values["Range"], 0),
 			Shadow:             parseFloatDefault(values["Shadow"], 0),
-			MeshName:           strings.TrimSpace(values["MeshName"]),
+			MeshName:           meshName,
 			TextureName:        strings.TrimSpace(values["TextureName"]),
 		}
 	}

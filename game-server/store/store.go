@@ -81,6 +81,7 @@ type WorldNPCSpawn struct {
 	MapID       int
 	MapIndex    int
 	NPCKey      string
+	ModelName   string
 	SpawnName   string
 	DisplayName string
 	Sex         int

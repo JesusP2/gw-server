@@ -63,6 +63,9 @@ func TestEnsureWorldStaticDataImportsAndQueries(t *testing.T) {
 	if len(npcs) == 0 {
 		t.Fatalf("expected npc spawns for map 0")
 	}
+	if npcs[0].ModelName == "" {
+		t.Fatalf("expected npc model name for map 0 spawn, got empty")
+	}
 
 	mobs, err := s.ListMobSpawnsByMap(ctx, 0, 8)
 	if err != nil {

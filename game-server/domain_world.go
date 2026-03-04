@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	gwschema "godswar-common/gwproto/schema"
@@ -249,6 +250,9 @@ func (d *worldDomain) syncNPCVisibility(activeChar *store.Character) error {
 			}
 			h.state.SentNPCEntityDataIDs[entityID] = struct{}{}
 		}
+		if err := h.sendRaw(BuildPacket(MsgEntityVisual, buildNPCVisualPayload(entityID, npc))); err != nil {
+			return fmt.Errorf("send 0x2724 npc visual entity=%d: %w", entityID, err)
+		}
 		if err := d.sendNPCVisibilityPair(playerEntityID, entityID, 1); err != nil {
 			return err
 		}
@@ -307,6 +311,37 @@ func buildEntityAttrPayload(entityID uint32, state uint32) []byte {
 	msg.SetEntityID(entityID)
 	msg.SetState(state)
 	return msg.Bytes()
+}
+
+func buildNPCVisualPayload(entityID uint32, npc store.WorldNPCSpawn) []byte {
+	const payloadLen = 104
+	const npcMapType = 1521
+
+	payload := make([]byte, payloadLen)
+	payload[0] = 0x11
+	payload[1] = 0x01
+	payload[2] = 0x01
+	// payload[3] = 0x00
+	binary.LittleEndian.PutUint32(payload[4:8], entityID)
+	binary.LittleEndian.PutUint32(payload[8:12], 1)
+	// payload[12:20] remain zero for static NPCs.
+	binary.LittleEndian.PutUint32(payload[20:24], npcMapType)
+	binary.LittleEndian.PutUint32(payload[24:28], mathFloat32Bits(npc.X))
+	// payload[28:32] remains zero (reserved/heading in captures).
+	binary.LittleEndian.PutUint32(payload[32:36], mathFloat32Bits(npc.Y))
+	binary.LittleEndian.PutUint32(payload[36:40], mathFloat32Bits(npc.Z))
+
+	model := strings.TrimSpace(npc.ModelName)
+	if model == "" || strings.EqualFold(model, "null") {
+		model = strings.TrimSpace(npc.NPCKey)
+	}
+	if model == "" {
+		model = strings.TrimSpace(npc.SpawnName)
+	}
+	if model != "" {
+		copy(payload[40:], []byte(model))
+	}
+	return payload
 }
 
 func npcDistSq(activeChar *store.Character, npc store.WorldNPCSpawn) float64 {
