@@ -60,11 +60,31 @@ func (d *worldDomain) handleWorldLoopPacket(activeChar *store.Character, pkt *Pa
 	case MsgQuestNPC:
 		return h.questDomain().handleQuestNPC(activeChar, pkt.Payload)
 
-	case 0x2753, 0x2754, 0x277D, 0x277E, 0x2782, 0x2785:
+	case 0x2753, 0x2754, 0x277D, 0x277E:
 		return h.inventoryDomain().handleEquipmentUpgrade(activeChar, pkt.MsgType, pkt.Payload)
+
+	case MsgEquipmentSyncHint:
+		// Client emits this shortly before equipment probe/sync bursts.
+		// Keep a short-lived hint so 0x2748 can mirror remote 0x27D9/0x27DA sequencing.
+		h.state.LastEquipSyncHint = time.Now()
+		if len(pkt.Payload) >= 4 {
+			h.state.LastEquipSyncHintCode = binary.LittleEndian.Uint32(pkt.Payload[0:4])
+		}
+		h.state.EquipSyncNeedDelta = true
+		return nil
+
+	case 0x2782:
+		return h.inventoryDomain().handleEquipmentProbe(activeChar, pkt.Payload)
+
+	case 0x2785:
+		// Real captures show this as a one-way client notification in the common path.
+		return nil
 
 	case MsgCharacterSync:
 		return h.inventoryDomain().handleCharacterSync(activeChar, pkt.Payload)
+
+	case MsgEquipmentSync:
+		return h.inventoryDomain().handleEquipmentSync(activeChar, pkt.Payload)
 
 	default:
 		return nil

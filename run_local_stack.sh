@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Starts/stops the local GodsWar stack:
 #   - auth server (local DB + server list)
-#   - game server (local session validation + startup replay)
+#   - game server (local session validation + DB bootstrap)
 #   - proxy (client-facing ports + auth/game forwarding)
 #
 # Usage:
@@ -19,12 +19,10 @@ set -euo pipefail
 #   AUTH_LISTEN='0.0.0.0' AUTH_PORT='15999'
 #   AUTH_GAME_HOST='127.1.1.110' AUTH_GAME_PORT='23333'
 #   GAME_LISTEN='0.0.0.0' GAME_PORT='31333'
-#   GAME_STARTUP_CAPTURE='/path/to/session.gwpk'
-#   GAME_ALLOW_EMPTY_STARTUP='0' (set 1 to allow startup replay disabled)
 #   GAME_NO_CHAR_FACTION='0' GAME_IDLE_TIMEOUT_SEC='300'
 #   PROXY_LISTEN='0.0.0.0' PROXY_AUTH_PORT='6999' PROXY_LOGIN_PORT='7333' PROXY_GAME_PORT='23333'
 #   PROXY_LOGIN_REMOTE='host:port' (default: 127.0.0.1:31334 to avoid remote fallback)
-#   ALLOW_GWORIGINSV='1' to skip gworiginsv.exe safety check
+#   ALLOW_GWORIGINSV='1' to bypass gworiginsv.exe + classic-port safety check
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AUTH_DIR="${ROOT_DIR}/auth"
@@ -53,16 +51,6 @@ AUTH_GAME_PORT="${AUTH_GAME_PORT:-23333}"
 GAME_LISTEN="${GAME_LISTEN:-0.0.0.0}"
 GAME_PORT="${GAME_PORT:-31333}"
 GAME_DB="${GAME_DB:-${AUTH_DB}}"
-DEFAULT_STARTUP_CAPTURE="${ROOT_DIR}/captures/baseline_20260216/capture_20260216_115942.gwpk"
-LEGACY_STARTUP_CAPTURE="${ROOT_DIR}/captures/session1.gwpk"
-if [[ -z "${GAME_STARTUP_CAPTURE:-}" ]]; then
-  if [[ -f "${DEFAULT_STARTUP_CAPTURE}" ]]; then
-    GAME_STARTUP_CAPTURE="${DEFAULT_STARTUP_CAPTURE}"
-  else
-    GAME_STARTUP_CAPTURE="${LEGACY_STARTUP_CAPTURE}"
-  fi
-fi
-GAME_ALLOW_EMPTY_STARTUP="${GAME_ALLOW_EMPTY_STARTUP:-0}"
 GAME_NO_CHAR_FACTION="${GAME_NO_CHAR_FACTION:-0}"
 GAME_IDLE_TIMEOUT_SEC="${GAME_IDLE_TIMEOUT_SEC:-300}"
 
@@ -89,15 +77,74 @@ Usage:
 EOF
 }
 
+check_port_free() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "Port ${port} is already in use." >&2
+      lsof -nP -iTCP:"${port}" -sTCP:LISTEN >&2 || true
+      exit 1
+    fi
+    return 0
+  fi
+
+  # Best-effort fallback when lsof is unavailable.
+  if command -v ss >/dev/null 2>&1; then
+    if ss -ltn "( sport = :${port} )" | awk 'NR > 1 { found=1; exit } END { exit found ? 0 : 1 }'; then
+      echo "Port ${port} is already in use." >&2
+      ss -ltn "( sport = :${port} )" >&2 || true
+      exit 1
+    fi
+  fi
+}
+
+check_duplicate_ports() {
+  declare -A used_ports=()
+  local pair name port
+  for pair in \
+    "AUTH_PORT:${AUTH_PORT}" \
+    "GAME_PORT:${GAME_PORT}" \
+    "PROXY_AUTH_PORT:${PROXY_AUTH_PORT}" \
+    "PROXY_LOGIN_PORT:${PROXY_LOGIN_PORT}" \
+    "PROXY_GAME_PORT:${PROXY_GAME_PORT}"; do
+    name="${pair%%:*}"
+    port="${pair##*:}"
+    if [[ -n "${used_ports[${port}]:-}" ]]; then
+      echo "Port config conflict: ${name} and ${used_ports[${port}]} both use ${port}." >&2
+      exit 1
+    fi
+    used_ports["${port}"]="${name}"
+  done
+}
+
+uses_classic_client_ports() {
+  case "${PROXY_AUTH_PORT},${PROXY_LOGIN_PORT},${PROXY_GAME_PORT}" in
+    5999,*|*,1333,*|*,*,13333)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 ensure_dirs() {
   mkdir -p "${PID_DIR}" "${LOG_ROOT}" "${GO_CACHE_DIR}" "${GO_MOD_CACHE_DIR}"
 }
 
 check_conflicts() {
-  # If original proxy is running, the client can bypass this local stack and hit remote.
-  if [[ "${ALLOW_GWORIGINSV}" != "1" ]] && pgrep -f '[g]woriginsv\.exe' >/dev/null 2>&1; then
-    echo "gworiginsv.exe is running; stop it before starting local stack." >&2
-    echo "Set ALLOW_GWORIGINSV=1 to bypass this safety check." >&2
+  check_duplicate_ports
+  check_port_free "${AUTH_PORT}"
+  check_port_free "${GAME_PORT}"
+  check_port_free "${PROXY_AUTH_PORT}"
+  check_port_free "${PROXY_LOGIN_PORT}"
+  check_port_free "${PROXY_GAME_PORT}"
+
+  # If the original relay is running and classic ports are configured,
+  # the client can bypass this stack and continue talking to remote infra.
+  if [[ "${ALLOW_GWORIGINSV}" != "1" ]] && pgrep -f '[g]woriginsv\.exe' >/dev/null 2>&1 && uses_classic_client_ports; then
+    echo "gworiginsv.exe is running while proxy uses classic client ports (5999/1333/13333)." >&2
+    echo "Use alternate PROXY_* ports, stop gworiginsv.exe, or set ALLOW_GWORIGINSV=1." >&2
     exit 1
   fi
 
@@ -245,17 +292,6 @@ start_stack() {
   ensure_executable "${GAME_DIR}/godswar-game"
   ensure_executable "${PROXY_DIR}/godswar-proxy"
 
-  if [[ ! -f "${GAME_STARTUP_CAPTURE}" ]]; then
-    if [[ "${GAME_ALLOW_EMPTY_STARTUP}" == "1" ]]; then
-      echo "Warning: startup capture not found: ${GAME_STARTUP_CAPTURE}" >&2
-      echo "         continuing with startup replay disabled (may break character load)." >&2
-    else
-      echo "Missing startup capture: ${GAME_STARTUP_CAPTURE}" >&2
-      echo "Set GAME_STARTUP_CAPTURE to a valid .gwpk or GAME_ALLOW_EMPTY_STARTUP=1 to bypass." >&2
-      exit 1
-    fi
-  fi
-
   local run_id
   run_id="$(date +%Y%m%d_%H%M%S)"
   local run_log_dir="${LOG_ROOT}/${run_id}"
@@ -276,9 +312,6 @@ start_stack() {
     -no-char-faction "${GAME_NO_CHAR_FACTION}"
     -idle-timeout-sec "${GAME_IDLE_TIMEOUT_SEC}"
   )
-  if [[ -f "${GAME_STARTUP_CAPTURE}" ]]; then
-    game_args+=(-startup-capture "${GAME_STARTUP_CAPTURE}")
-  fi
 
   local proxy_args=(
     "${PROXY_DIR}/godswar-proxy"
@@ -327,7 +360,6 @@ start_stack() {
   echo "  Auth : ${AUTH_LISTEN}:${AUTH_PORT} -> DB ${AUTH_DB}"
   echo "  Game : ${GAME_LISTEN}:${GAME_PORT} (proxy forwards ${PROXY_GAME_PORT} -> ${PROXY_GAME_REMOTE})"
   echo "         mode=auto-char-routing no-char-faction=${GAME_NO_CHAR_FACTION} idle-timeout-sec=${GAME_IDLE_TIMEOUT_SEC}"
-  echo "         startup-capture=${GAME_STARTUP_CAPTURE}"
   echo "  Proxy: ${PROXY_LISTEN}:${PROXY_AUTH_PORT},${PROXY_LOGIN_PORT},${PROXY_GAME_PORT}"
   echo "         AUTH->${PROXY_AUTH_REMOTE} LOGIN->${PROXY_LOGIN_REMOTE} GAME->${PROXY_GAME_REMOTE}"
   echo "Logs:"

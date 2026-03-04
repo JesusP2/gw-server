@@ -258,6 +258,17 @@ func TestGameplayStateUpserts(t *testing.T) {
 	if equipItemID != 9001 || equipUpgrade != 3 {
 		t.Fatalf("equipment mismatch: item=%d up=%d", equipItemID, equipUpgrade)
 	}
+
+	slots, err := s.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	if len(slots) != 1 {
+		t.Fatalf("expected one equipment slot row, got %d", len(slots))
+	}
+	if slots[0].Slot != 2 || slots[0].ItemID != 9001 || slots[0].UpgradeLevel != 3 {
+		t.Fatalf("equipment slot row mismatch: %+v", slots[0])
+	}
 }
 
 func TestIsUniqueConstraint(t *testing.T) {

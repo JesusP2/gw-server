@@ -1,12 +1,12 @@
 # Local Stack Runbook
 
-Last updated: 2026-02-16
+Last updated: 2026-03-03
 
 ## Service Topology
 
 - `auth` (`:15999`): login handshake, server list, redirect token issuance.
 - `game-server` (`:31333`): token consume, character lifecycle, world bootstrap, world loop/gameplay state.
-- `proxy` (`:5999/:1333/:13333`): MITM capture/replay tooling (`.gwpk` + `.gwraw`, exporters, analyzers).
+- `proxy` (`:6999/:7333/:23333`): MITM capture/replay tooling (`.gwpk` + `.gwraw`, exporters, analyzers).
 - Shared modules:
 - `common/gwproto`: packet framing, message catalog, binary helpers.
 - `common/gwdb`: SQLite schema + migrations used by auth/game.
@@ -27,6 +27,13 @@ make test
 make build
 ./run_local_stack.sh restart
 ./run_local_stack.sh stop
+```
+
+Run safely in parallel with a live official client session by keeping non-classic proxy ports:
+
+```bash
+cd my_server/stack
+PROXY_AUTH_PORT=16999 PROXY_LOGIN_PORT=17333 PROXY_GAME_PORT=24333 AUTH_GAME_PORT=24333 ./run_local_stack.sh restart
 ```
 
 ## Script-Driven Replay Validation

@@ -361,6 +361,32 @@ func (s *SQLiteStore) UpsertEquipmentSlot(ctx context.Context, characterID int64
 	return nil
 }
 
+func (s *SQLiteStore) ListEquipmentSlots(ctx context.Context, characterID int64) ([]EquipmentSlot, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT character_id, slot, item_id, upgrade_level
+		 FROM equipment_slots
+		 WHERE character_id = ?
+		 ORDER BY slot ASC`,
+		characterID)
+	if err != nil {
+		return nil, fmt.Errorf("list equipment_slots: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]EquipmentSlot, 0, 16)
+	for rows.Next() {
+		var slot EquipmentSlot
+		if err := rows.Scan(&slot.CharacterID, &slot.Slot, &slot.ItemID, &slot.UpgradeLevel); err != nil {
+			return nil, fmt.Errorf("scan equipment_slots: %w", err)
+		}
+		out = append(out, slot)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate equipment_slots: %w", err)
+	}
+	return out, nil
+}
+
 func (s *SQLiteStore) GetQuestProgress(ctx context.Context, characterID int64, questID int) (int, error) {
 	var progress int
 	if err := s.db.QueryRowContext(ctx,

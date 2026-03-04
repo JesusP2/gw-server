@@ -249,7 +249,20 @@ Scope: `auth`, `game-server`, `proxy`, shared `common`, and stack scripts.
 - `[x]` Update stack default startup capture to baseline `captures/baseline_20260216/capture_20260216_115942.gwpk` (fallback to `captures/session1.gwpk`) for cleaner level-1 bootstrap.
 - `[x]` Set dual-proxy-friendly default client-facing ports in `run_local_stack.sh` (`6999`, `7333`, `23333`) and align auth redirect default to `AUTH_GAME_PORT=23333`.
 - `[x]` Fix phantom level-0 nameless character issue: sanitize pre-`0x2716` replay to bootstrap-only packets (`0x2876`, `0x2712`) and drop stale role-select/create replay packets (`0x2736`, `0x27B4`, etc.).
+- `[x]` Fix role-create faction mapping inversion: map create-field faction to internal model so Sparta selection persists as Sparta (`0`) and Athens as Athens (`1`).
+- `[x]` Implement equipment sync handling for `0x2748`: echo ack payloads and persist equip/unequip slot state (including unequip marker `0xFFFFFFFF` -> item `0`).
+- `[x]` Align live world-loop sync semantics with baseline captures for equip-related client flows:
+- `[x]` treat `0x2785` as one-way client notification; route `0x2782` through equip-probe response logic instead of synthetic mirror acks,
+- `[x]` shape `0x2744` responses for full client requests to captured format (`0x458` header + request fields).
+- `[x]` Correct equip-apply ack path to baseline behavior: `0x2748` equip requests return patched `0x2748` only; `0x27D9`/`0x27DA` confirmations are probe-driven (`0x2782`) instead of forced per-equip bursts.
+- `[x]` Handle follow-up equip probe `0x2782`: return `0x27D9` + `0x27DA` using current equipped item state even when client does not send a matching `0x2748`.
+- `[x]` Align equip probe dedupe with live flow: do not emit immediate `0x27D9`/`0x27DA` for positive-item `0x2782` probes; keep confirmation bursts tied to probe reconciliation.
+- `[x]` Make probe fallback item selection deterministic (slot-ordered) to avoid random `0x27D9` item IDs caused by Go map iteration.
 - `[x]` Add regression tests for:
 - `[x]` startup extraction including `0x2859` + `0x2731` from real session capture
 - `[x]` role-select parsing with account/character dual-string payload
+- `[x]` captured-shape `0x2744` response generation (full + compact request forms)
+- `[x]` equip sync flow verification (patched `0x2748` for equip and unequip; no forced delta burst on equip).
+- `[x]` equip probe verification (`0x2782` -> `0x27D9`/`0x27DA` with equipped item fallback).
+- `[x]` positive-item probe verification (`0x2782` with item > 0 emits no immediate ack; `0x2748` handles confirmation).
 - `[x]` Smoke-check stack startup after patch (`./run_local_stack.sh restart`) with updated replay counts logged.

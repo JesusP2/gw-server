@@ -61,6 +61,13 @@ type InventoryItem struct {
 	Bound        bool
 }
 
+type EquipmentSlot struct {
+	CharacterID  int64
+	Slot         int
+	ItemID       int
+	UpgradeLevel int
+}
+
 // Store defines persistence operations required by the game server.
 type Store interface {
 	// ConsumeSession validates and marks a token as consumed (single-use).
@@ -87,5 +94,7 @@ type Store interface {
 	UpsertInventoryItem(ctx context.Context, item InventoryItem) error
 	// UpsertEquipmentSlot persists equipped item slot.
 	UpsertEquipmentSlot(ctx context.Context, characterID int64, slot int, itemID int, upgradeLevel int) error
+	// ListEquipmentSlots returns persisted slot/item state for bootstrap sync.
+	ListEquipmentSlots(ctx context.Context, characterID int64) ([]EquipmentSlot, error)
 	Close() error
 }

@@ -81,35 +81,35 @@ func (d *characterDomain) runCharacterPhase(loginRes *loginPhaseResult) (*charac
 
 func (d *characterDomain) runWorldBootstrapPhase(loginRes *loginPhaseResult, charRes *characterPhaseResult) error {
 	h := d.handler
-	postPackets := h.script.PostToken
 	if charRes.selectedChar != nil {
 		ctx := context.Background()
 		stats, err := h.store.GetCharacterStats(ctx, charRes.selectedChar.ID)
 		if err != nil {
 			return fmt.Errorf("load selected character stats: %w", err)
 		}
-		postPackets = h.patchPostScriptForCharacter(postPackets, charRes.selectedChar, stats)
-		if err := h.store.UpdateCharacterPosition(ctx,
-			charRes.selectedChar.ID,
-			charRes.selectedChar.MapID,
-			charRes.selectedChar.X,
-			charRes.selectedChar.Y,
-			charRes.selectedChar.Z,
-		); err != nil {
-			return fmt.Errorf("persist bootstrap world position: %w", err)
+		equipmentSlots, err := h.store.ListEquipmentSlots(ctx, charRes.selectedChar.ID)
+		if err != nil {
+			return fmt.Errorf("list selected character equipment slots: %w", err)
 		}
-		log.Printf("[GAME] patched post-0x2716 packets from DB character name=%q class=%d faction=%d level=%d",
-			charRes.selectedChar.Name, charRes.selectedChar.Class, charRes.selectedChar.Faction, charRes.selectedChar.Level)
+
 		h.state.SelectedCharacterID = charRes.selectedChar.ID
 		h.state.SelectedCharacterName = charRes.selectedChar.Name
-	} else if charRes.selectedName != "" {
-		h.state.SelectedCharacterName = charRes.selectedName
+		packets := h.buildCharacterBootstrapPackets(charRes.selectedChar, stats, equipmentSlots)
+		if err := h.sendScript("db-bootstrap", packets, 0); err != nil {
+			return fmt.Errorf("send character bootstrap packets: %w", err)
+		}
+		log.Printf("[GAME] DB bootstrap complete for user=%q character=%q class=%d faction=%d level=%d",
+			loginRes.username, charRes.selectedChar.Name, charRes.selectedChar.Class, charRes.selectedChar.Faction, stats.Level)
+		return nil
 	}
 
-	if err := h.sendScript("post-0x2716", postPackets, h.opts.PostLimit); err != nil {
-		return fmt.Errorf("send post-0x2716 script: %w", err)
+	if charRes.selectedName != "" {
+		h.state.SelectedCharacterName = charRes.selectedName
 	}
-	log.Printf("[GAME] startup replay complete for %q", loginRes.username)
+	if err := h.sendRaw(BuildPacket(MsgLoginComplete, nil)); err != nil {
+		return fmt.Errorf("send fallback login-complete packet: %w", err)
+	}
+	log.Printf("[GAME] fallback bootstrap complete for user=%q selected=%q", loginRes.username, h.state.SelectedCharacterName)
 	return nil
 }
 
@@ -206,9 +206,10 @@ func (d *characterDomain) handleRoleCreate(session *store.Session, pkt *Packet) 
 		return nil, fmt.Errorf("parse 0x2713 payload: %w", err)
 	}
 
-	// From live capture/decomp, byte[0x20] is faction-ish (0..1) and byte[0x21] is class-ish (0..3).
-	faction := int(req.FieldA)
-	class := int(req.FieldB)
+	// Client create-role fieldA is inverse-faction encoded (0=Athens, 1=Sparta UI).
+	// Internal server model uses Sparta=0, Athens=1.
+	faction := mapFactionFromCreateField(req.FieldA)
+	class := clampInt(int(req.FieldB), 0, 3)
 
 	ctx := context.Background()
 	created, createErr := h.store.CreateCharacter(ctx, session.AccountID, req.Name, class, faction)
@@ -233,4 +234,15 @@ func (d *characterDomain) handleRoleCreate(session *store.Session, pkt *Packet) 
 		return nil, nil
 	}
 	return created, nil
+}
+
+func mapFactionFromCreateField(raw byte) int {
+	switch raw {
+	case 0:
+		return 1
+	case 1:
+		return 0
+	default:
+		return clampInt(int(raw), 0, 1)
+	}
 }

@@ -150,6 +150,10 @@ func TestPatchPlayerPayloads(t *testing.T) {
 		Level:   89,
 		Class:   2,
 		Faction: 1,
+		MapID:   321,
+		X:       15.5,
+		Y:       -42.25,
+		Z:       3.0,
 	}
 	stats := &store.CharacterStats{Level: 12}
 
@@ -166,6 +170,18 @@ func TestPatchPlayerPayloads(t *testing.T) {
 	}
 	if got := full[0x2A]; got != 12 {
 		t.Fatalf("full-data secondary level mismatch: got %d want 12", got)
+	}
+	if got := binary.LittleEndian.Uint32(full[0x30:0x34]); got != 321 {
+		t.Fatalf("full-data map mismatch: got %d want 321", got)
+	}
+	if x := mathFloat32FromBits(binary.LittleEndian.Uint32(full[0x34:0x38])); x != 15.5 {
+		t.Fatalf("full-data x mismatch: got %v want 15.5", x)
+	}
+	if y := mathFloat32FromBits(binary.LittleEndian.Uint32(full[0x38:0x3C])); y != 3.0 {
+		t.Fatalf("full-data y mismatch: got %v want 3.0", y)
+	}
+	if z := mathFloat32FromBits(binary.LittleEndian.Uint32(full[0x3C:0x40])); z != -42.25 {
+		t.Fatalf("full-data z mismatch: got %v want -42.25", z)
 	}
 
 	brief := make([]byte, 0x60)
@@ -234,7 +250,7 @@ func TestPatchPreAndPostScriptForCharacter(t *testing.T) {
 		t.Fatalf("pre script name patch: got %q", got)
 	}
 
-	post := h.patchPostScriptForCharacter(h.script.PostToken, ch, &store.CharacterStats{Level: 77})
+	post := h.patchPostScriptForCharacter(h.script.PostToken, ch, &store.CharacterStats{Level: 77}, nil)
 	if got := trimNullString(post[0].Payload[4:36]); got != "Chosen" {
 		t.Fatalf("post full-data name patch: got %q", got)
 	}
@@ -282,11 +298,71 @@ func TestParseRoleSelectPayload(t *testing.T) {
 	}
 }
 
+func TestMapFactionFromCreateField(t *testing.T) {
+	if got := mapFactionFromCreateField(0); got != 1 {
+		t.Fatalf("field=0 faction mismatch: got %d want 1", got)
+	}
+	if got := mapFactionFromCreateField(1); got != 0 {
+		t.Fatalf("field=1 faction mismatch: got %d want 0", got)
+	}
+}
+
+func TestBuildCapturedCharacterSyncResponseFull(t *testing.T) {
+	req := make([]byte, 80)
+	binary.LittleEndian.PutUint32(req[0:4], 0)
+	binary.LittleEndian.PutUint32(req[4:8], 0xFFFF000A)
+	binary.LittleEndian.PutUint32(req[8:12], 1)
+
+	resp, ok := buildCapturedCharacterSyncResponse(req)
+	if !ok {
+		t.Fatalf("expected capture-shape response")
+	}
+	if len(resp) != 38 {
+		t.Fatalf("response len mismatch: got %d want 38", len(resp))
+	}
+	if got := binary.LittleEndian.Uint32(resp[0:4]); got != 0x458 {
+		t.Fatalf("response id mismatch: got 0x%X want 0x458", got)
+	}
+	if got := binary.LittleEndian.Uint32(resp[4:8]); got != 0xFFFF000A {
+		t.Fatalf("response fieldA mismatch: got 0x%X", got)
+	}
+	if got := binary.LittleEndian.Uint32(resp[8:12]); got != 1 {
+		t.Fatalf("response fieldB mismatch: got 0x%X", got)
+	}
+	if got := binary.LittleEndian.Uint32(resp[12:16]); got != ^uint32(0) {
+		t.Fatalf("response marker mismatch: got 0x%X", got)
+	}
+}
+
+func TestBuildCapturedCharacterSyncResponseCompact(t *testing.T) {
+	req := make([]byte, 16)
+	binary.LittleEndian.PutUint32(req[0:4], 0x01D11544)
+	binary.LittleEndian.PutUint32(req[4:8], 0x00010000)
+	binary.LittleEndian.PutUint32(req[8:12], ^uint32(0))
+
+	resp, ok := buildCapturedCharacterSyncResponse(req)
+	if !ok {
+		t.Fatalf("expected compact capture-shape response")
+	}
+	if len(resp) != 12 {
+		t.Fatalf("response len mismatch: got %d want 12", len(resp))
+	}
+	if got := binary.LittleEndian.Uint32(resp[0:4]); got != 0x458 {
+		t.Fatalf("response id mismatch: got 0x%X want 0x458", got)
+	}
+	if got := binary.LittleEndian.Uint32(resp[4:8]); got != 0x00010000 {
+		t.Fatalf("response fieldA mismatch: got 0x%X", got)
+	}
+	if got := binary.LittleEndian.Uint32(resp[8:12]); got != ^uint32(0) {
+		t.Fatalf("response fieldB mismatch: got 0x%X", got)
+	}
+}
+
 func TestFilterStarterPostPackets(t *testing.T) {
 	in := []scriptedPacket{
 		{MsgType: MsgPlayerFullData, Payload: []byte{1}},
 		{MsgType: 0x2859, Payload: []byte{2}},
-		{MsgType: 0x2731, Payload: []byte{3}},
+		{MsgType: 0x2731, Payload: []byte{3}}, // should be removed for starter path
 		{MsgType: 0x276A, Payload: []byte{4}}, // should be removed for starter path
 		{MsgType: 0x27FD, Payload: []byte{5}},
 		{MsgType: 0x27D4, Payload: []byte{7}},
@@ -295,11 +371,11 @@ func TestFilterStarterPostPackets(t *testing.T) {
 		{MsgType: MsgLoginComplete, Payload: []byte{}},
 	}
 	got := filterStarterPostPackets(in)
-	if len(got) != 8 {
-		t.Fatalf("filtered packet count: got %d want 8", len(got))
+	if len(got) != 7 {
+		t.Fatalf("filtered packet count: got %d want 7", len(got))
 	}
 	for _, pkt := range got {
-		if pkt.MsgType == 0x276A {
+		if pkt.MsgType == 0x276A || pkt.MsgType == 0x2731 {
 			t.Fatalf("unexpected retained packet type 0x%04X", pkt.MsgType)
 		}
 	}
@@ -321,21 +397,29 @@ func TestFilterPreBootstrapPackets(t *testing.T) {
 	}
 }
 
-func TestApplyBootstrapWorldFromFullData(t *testing.T) {
-	ch := &store.Character{}
-	payload := make([]byte, 0x40)
-	binary.LittleEndian.PutUint32(payload[0x30:0x34], 1112)
-	binary.LittleEndian.PutUint32(payload[0x34:0x38], mathFloat32Bits(15.5))
-	binary.LittleEndian.PutUint32(payload[0x38:0x3C], mathFloat32Bits(-42.25))
-	binary.LittleEndian.PutUint32(payload[0x3C:0x40], mathFloat32Bits(3.0))
+func TestPatchBootstrapEquipmentSyncPayload(t *testing.T) {
+	payload := make([]byte, 36)
+	binary.LittleEndian.PutUint32(payload[12:16], 2)
+	binary.LittleEndian.PutUint32(payload[16:20], 7777)
 
-	applyBootstrapWorldFromFullData(ch, payload)
-
-	if ch.MapID != 1112 {
-		t.Fatalf("map id mismatch: got %d want 1112", ch.MapID)
+	equipmentBySlot := map[int]store.EquipmentSlot{
+		2: {Slot: 2, ItemID: 9001},
 	}
-	if ch.X != 15.5 || ch.Y != -42.25 || ch.Z != 3.0 {
-		t.Fatalf("position mismatch: got (%v,%v,%v)", ch.X, ch.Y, ch.Z)
+	patchBootstrapEquipmentSyncPayload(payload, equipmentBySlot)
+
+	if got := binary.LittleEndian.Uint32(payload[16:20]); got != 9001 {
+		t.Fatalf("equipment slot item mismatch: got %d want 9001", got)
+	}
+	if got := binary.LittleEndian.Uint32(payload[32:36]); got != equipmentSyncAckSessionTag {
+		t.Fatalf("equipment sync session tag mismatch: got 0x%08X want 0x%08X", got, equipmentSyncAckSessionTag)
+	}
+
+	// Slots missing in DB should bootstrap as empty.
+	binary.LittleEndian.PutUint32(payload[12:16], 5)
+	binary.LittleEndian.PutUint32(payload[16:20], 9001)
+	patchBootstrapEquipmentSyncPayload(payload, equipmentBySlot)
+	if got := binary.LittleEndian.Uint32(payload[16:20]); got != ^uint32(0) {
+		t.Fatalf("missing slot should become empty marker, got 0x%08X", got)
 	}
 }
 

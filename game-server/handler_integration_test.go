@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -58,6 +59,57 @@ func (c *gameTestClient) recvPacket(t *testing.T, timeout time.Duration) *Packet
 	}
 }
 
+func (c *gameTestClient) recvPacketMaybe(timeout time.Duration) (*Packet, bool) {
+	buf := make([]byte, 4096)
+	for {
+		if pkt, ok := c.reader.Next(); ok {
+			return pkt, true
+		}
+		_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
+		n, err := c.conn.Read(buf)
+		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				return nil, false
+			}
+			return nil, false
+		}
+		chunk := append([]byte(nil), buf[:n]...)
+		c.recvCipher.DecryptClient(chunk)
+		c.reader.Write(chunk)
+	}
+}
+
+func recvBootstrapUntilLoginComplete(t *testing.T, c *gameTestClient) []*Packet {
+	t.Helper()
+	packets := make([]*Packet, 0, 64)
+	for i := 0; i < 128; i++ {
+		pkt := c.recvPacket(t, 2*time.Second)
+		packets = append(packets, pkt)
+		if pkt.MsgType == MsgLoginComplete {
+			return packets
+		}
+	}
+	t.Fatalf("bootstrap packet stream did not include login complete")
+	return nil
+}
+
+func nthPacketByType(packets []*Packet, msgType uint16, n int) *Packet {
+	if n < 1 {
+		return nil
+	}
+	count := 0
+	for _, pkt := range packets {
+		if pkt.MsgType != msgType {
+			continue
+		}
+		count++
+		if count == n {
+			return pkt
+		}
+	}
+	return nil
+}
+
 func buildGameAuthPayload(username, token string) []byte {
 	payload := make([]byte, 58)
 	copy(payload[0:32], username)
@@ -81,6 +133,54 @@ func buildMovePayload(x, y, z float32) []byte {
 	binary.LittleEndian.PutUint32(payload[4:8], mathFloat32Bits(x))
 	binary.LittleEndian.PutUint32(payload[8:12], mathFloat32Bits(y))
 	binary.LittleEndian.PutUint32(payload[12:16], mathFloat32Bits(z))
+	return payload
+}
+
+func buildEquipmentSyncPayload(slot, itemID uint32) []byte {
+	payload := make([]byte, 36)
+	binary.LittleEndian.PutUint32(payload[4:8], 1)
+	binary.LittleEndian.PutUint32(payload[12:16], slot)
+	binary.LittleEndian.PutUint32(payload[16:20], itemID)
+	binary.LittleEndian.PutUint32(payload[20:24], 0x4060CD75)
+	return payload
+}
+
+func buildEquipmentProbePayload(slot, itemID uint32) []byte {
+	payload := make([]byte, 48)
+	binary.LittleEndian.PutUint32(payload[4:8], slot)
+	binary.LittleEndian.PutUint32(payload[8:12], itemID)
+	binary.LittleEndian.PutUint32(payload[12:16], 1)
+	binary.LittleEndian.PutUint32(payload[16:20], 1)
+	binary.LittleEndian.PutUint32(payload[20:24], 1)
+	binary.LittleEndian.PutUint32(payload[24:28], 1)
+	return payload
+}
+
+func buildEquipmentSyncHintPayload() []byte {
+	payload := make([]byte, 8)
+	binary.LittleEndian.PutUint32(payload[0:4], 0x36F4940E)
+	binary.LittleEndian.PutUint32(payload[4:8], 1)
+	return payload
+}
+
+func buildEquipmentProbeClearPayload(slot uint32) []byte {
+	payload := make([]byte, 48)
+	binary.LittleEndian.PutUint32(payload[4:8], slot)
+	binary.LittleEndian.PutUint32(payload[8:12], ^uint32(3))
+	binary.LittleEndian.PutUint32(payload[12:16], ^uint32(0))
+	binary.LittleEndian.PutUint32(payload[16:20], ^uint32(0))
+	binary.LittleEndian.PutUint32(payload[20:24], 0x01010101)
+	// [24:28] intentionally zero to match observed live clear probe shape.
+	return payload
+}
+
+func buildCharacterSyncMovePayload(fromSlot, toSlot int16) []byte {
+	payload := make([]byte, 76)
+	binary.LittleEndian.PutUint16(payload[6:8], uint16(fromSlot))
+	binary.LittleEndian.PutUint16(payload[10:12], uint16(toSlot))
+	binary.LittleEndian.PutUint32(payload[32:36], mathFloat32Bits(1))
+	binary.LittleEndian.PutUint32(payload[52:56], mathFloat32Bits(1))
+	binary.LittleEndian.PutUint32(payload[72:76], mathFloat32Bits(1))
 	return payload
 }
 
@@ -154,10 +254,11 @@ func TestGameHandlerExistingCharacterPath(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
 
-	_ = client.recvPacket(t, 2*time.Second) // post bootstrap packet
+	_ = recvBootstrapUntilLoginComplete(t, client)
 	clientConn.Close()
 
 	select {
@@ -209,11 +310,12 @@ func TestGameHandlerRoleSelectUsesSecondCStringCharacterName(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, buildRoleSelectPayload(username, "SecondSlot"))
 	// 0x2716 may carry account username, not selected character name.
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(username, token))
 
-	_ = client.recvPacket(t, 2*time.Second) // post bootstrap packet
+	_ = recvBootstrapUntilLoginComplete(t, client)
 	clientConn.Close()
 
 	select {
@@ -289,7 +391,7 @@ func TestGameHandlerNoCharacterCreatePath(t *testing.T) {
 	_ = client.recvPacket(t, 2*time.Second) // post-create tick
 
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(newName, token))
-	_ = client.recvPacket(t, 2*time.Second) // post bootstrap packet
+	_ = recvBootstrapUntilLoginComplete(t, client)
 	clientConn.Close()
 
 	select {
@@ -343,6 +445,7 @@ func TestGameHandlerBothAccountTypesSingleRun(t *testing.T) {
 
 		selectedName := charName
 		if withCharacter {
+			_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 			client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 		} else {
 			selectedName = "DualRunCreate"
@@ -367,9 +470,7 @@ func TestGameHandlerBothAccountTypesSingleRun(t *testing.T) {
 		}
 
 		client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(selectedName, token))
-		if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgLoginComplete {
-			t.Fatalf("expected login complete, got 0x%04X", pkt.MsgType)
-		}
+		_ = recvBootstrapUntilLoginComplete(t, client)
 
 		clientConn.Close()
 		select {
@@ -417,9 +518,10 @@ func TestGameHandlerMovementPersistsAndEmitsCoreState(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-	_ = client.recvPacket(t, 2*time.Second) // post bootstrap packet
+	_ = recvBootstrapUntilLoginComplete(t, client)
 
 	client.sendPacket(t, MsgMoveUpdate, buildMovePayload(10.5, 20.5, 30.5))
 	p1 := client.recvPacket(t, 2*time.Second)
@@ -470,11 +572,10 @@ func TestHeartbeatStartupCadenceAfterLoginComplete(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgLoginComplete {
-		t.Fatalf("expected login complete, got 0x%04X", pkt.MsgType)
-	}
+	_ = recvBootstrapUntilLoginComplete(t, client)
 
 	for i := 0; i < 3; i++ {
 		client.sendPacket(t, MsgHeartbeatTick, nil)
@@ -500,10 +601,22 @@ func TestHeartbeatStartupCadenceAfterLoginComplete(t *testing.T) {
 	}
 }
 
-func TestGameHandlerBootstrapWorldPositionPersistsFromFullData(t *testing.T) {
+func TestGameHandlerBootstrapWorldPositionComesFromDB(t *testing.T) {
 	st, username, token, charName := seedGameDB(t, true)
 	serverConn, clientConn := net.Pipe()
 	defer clientConn.Close()
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName before login: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character before login")
+	}
+	if err := st.UpdateCharacterPosition(ctx, ch.ID, 77, 41.25, 51.5, 61.75); err != nil {
+		t.Fatalf("UpdateCharacterPosition: %v", err)
+	}
 
 	full := make([]byte, 0x40)
 	binary.LittleEndian.PutUint32(full[0x30:0x34], 1112)
@@ -534,24 +647,116 @@ func TestGameHandlerBootstrapWorldPositionPersistsFromFullData(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-	_ = client.recvPacket(t, 2*time.Second) // 0x2723
-	_ = client.recvPacket(t, 2*time.Second) // 0x2715
+	bootstrap := recvBootstrapUntilLoginComplete(t, client)
+	fullPkt := nthPacketByType(bootstrap, MsgPlayerFullData, 1)
+	if fullPkt == nil {
+		t.Fatalf("expected bootstrap stream to include 0x2723 full-data packet")
+	}
+	if fullPkt.MsgType != MsgPlayerFullData || len(fullPkt.Payload) < 0x40 {
+		t.Fatalf("expected 0x2723 full-data packet, got type=0x%04X len=%d", fullPkt.MsgType, len(fullPkt.Payload))
+	}
+	if gotMap := binary.LittleEndian.Uint32(fullPkt.Payload[0x30:0x34]); gotMap != 77 {
+		t.Fatalf("boot full-data map mismatch: got %d want 77", gotMap)
+	}
+	if x := mathFloat32FromBits(binary.LittleEndian.Uint32(fullPkt.Payload[0x34:0x38])); x != 41.25 {
+		t.Fatalf("boot full-data x mismatch: got %v want 41.25", x)
+	}
+	if y := mathFloat32FromBits(binary.LittleEndian.Uint32(fullPkt.Payload[0x38:0x3C])); y != 61.75 {
+		t.Fatalf("boot full-data y mismatch: got %v want 61.75", y)
+	}
+	if z := mathFloat32FromBits(binary.LittleEndian.Uint32(fullPkt.Payload[0x3C:0x40])); z != 51.5 {
+		t.Fatalf("boot full-data z mismatch: got %v want 51.5", z)
+	}
 	clientConn.Close()
 	<-done
 
-	ch, err := st.GetCharacterByAccountAndName(context.Background(), 1, charName)
+	ch, err = st.GetCharacterByAccountAndName(context.Background(), 1, charName)
 	if err != nil {
 		t.Fatalf("GetCharacterByAccountAndName: %v", err)
 	}
 	if ch == nil {
 		t.Fatalf("expected character")
 	}
-	if ch.MapID != 1112 || ch.X != 15.5 || ch.Y != -42.25 || ch.Z != 3.0 {
-		t.Fatalf("bootstrap world mismatch: got map=%d pos=(%v,%v,%v)",
+	if ch.MapID != 77 || ch.X != 41.25 || ch.Y != 51.5 || ch.Z != 61.75 {
+		t.Fatalf("bootstrap world should stay DB-authored, got map=%d pos=(%v,%v,%v)",
 			ch.MapID, ch.X, ch.Y, ch.Z)
 	}
+}
+
+func TestGameHandlerBootstrapEquipmentSyncComesFromDB(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName before login: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character before login")
+	}
+	if err := st.UpsertEquipmentSlot(ctx, ch.ID, 2, 9001, 0); err != nil {
+		t.Fatalf("UpsertEquipmentSlot: %v", err)
+	}
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgEquipmentSync, Payload: buildEquipmentSyncPayload(2, 7777)},
+				{MsgType: MsgEquipmentSync, Payload: buildEquipmentSyncPayload(7, 5555)},
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 400 * time.Millisecond},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+
+	bootstrap := recvBootstrapUntilLoginComplete(t, client)
+	bySlot := map[uint32]*Packet{}
+	for _, pkt := range bootstrap {
+		if pkt.MsgType != MsgEquipmentSync || len(pkt.Payload) < 20 {
+			continue
+		}
+		slot := binary.LittleEndian.Uint32(pkt.Payload[12:16])
+		bySlot[slot] = pkt
+	}
+	slot2 := bySlot[2]
+	if slot2 == nil {
+		t.Fatalf("expected bootstrap stream to include slot=2 equipment sync packet")
+	}
+	if got := binary.LittleEndian.Uint32(slot2.Payload[16:20]); got != 9001 {
+		t.Fatalf("slot=2 item mismatch: got %d want 9001", got)
+	}
+	slot7 := bySlot[7]
+	if slot7 == nil {
+		t.Fatalf("expected bootstrap stream to include slot=7 equipment sync packet")
+	}
+	if got := binary.LittleEndian.Uint32(slot7.Payload[16:20]); got != ^uint32(0) {
+		t.Fatalf("slot=7 should use empty marker, got 0x%08X", got)
+	}
+
+	clientConn.Close()
+	<-done
 }
 
 func TestGameHandlerIdleTimeout(t *testing.T) {
@@ -581,9 +786,10 @@ func TestGameHandlerIdleTimeout(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-	_ = client.recvPacket(t, 2*time.Second)
+	_ = recvBootstrapUntilLoginComplete(t, client)
 
 	select {
 	case err := <-done:
@@ -606,17 +812,7 @@ func TestStartupSequenceSnapshotShape(t *testing.T) {
 		sendCipher: NewClientCipher(),
 		reader:     &PacketReader{},
 		store:      st,
-		script: &StartupScript{
-			PreToken: []scriptedPacket{
-				{MsgType: 0x2876, Payload: []byte{1, 2, 3}},
-				{MsgType: MsgAuthPlayerInfo, Payload: make([]byte, 184)},
-			},
-			PostToken: []scriptedPacket{
-				{MsgType: MsgPlayerFullData, Payload: make([]byte, 40)},
-				{MsgType: MsgLoginComplete, Payload: []byte{}},
-			},
-		},
-		opts: HandlerOptions{IdleTimeout: 500 * time.Millisecond},
+		opts:       HandlerOptions{IdleTimeout: 500 * time.Millisecond},
 	}
 
 	done := make(chan error, 1)
@@ -627,19 +823,37 @@ func TestStartupSequenceSnapshotShape(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
-	gotPre1 := client.recvPacket(t, 2*time.Second).MsgType
-	gotPre2 := client.recvPacket(t, 2*time.Second).MsgType
-	if gotPre1 != 0x2876 || gotPre2 != MsgAuthPlayerInfo {
-		t.Fatalf("pre sequence mismatch: got [0x%04X 0x%04X]", gotPre1, gotPre2)
-	}
-
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
 
-	gotPost1 := client.recvPacket(t, 2*time.Second).MsgType
-	gotPost2 := client.recvPacket(t, 2*time.Second).MsgType
-	if gotPost1 != MsgPlayerFullData || gotPost2 != MsgLoginComplete {
-		t.Fatalf("post sequence mismatch: got [0x%04X 0x%04X]", gotPost1, gotPost2)
+	bootstrap := recvBootstrapUntilLoginComplete(t, client)
+	if len(bootstrap) < 8 {
+		t.Fatalf("bootstrap packet stream too short: %d", len(bootstrap))
+	}
+	if bootstrap[0].MsgType != MsgPlayerFullData {
+		t.Fatalf("expected first bootstrap packet 0x2723, got 0x%04X", bootstrap[0].MsgType)
+	}
+	if pkt := nthPacketByType(bootstrap, MsgOpenViewMapID, 1); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include 0x2859")
+	}
+	if pkt := nthPacketByType(bootstrap, MsgNPCEntityData, 1); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include first 0x2731")
+	}
+	if pkt := nthPacketByType(bootstrap, MsgNPCEntityData, 2); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include second 0x2731")
+	}
+	if pkt := nthPacketByType(bootstrap, MsgEquipmentSync, 1); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include 0x2748")
+	}
+	if pkt := nthPacketByType(bootstrap, MsgGuildRange, 1); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include 0x27FD")
+	}
+	if pkt := nthPacketByType(bootstrap, MsgUnknown27D4, 1); pkt == nil {
+		t.Fatalf("expected bootstrap stream to include 0x27D4")
+	}
+	if bootstrap[len(bootstrap)-1].MsgType != MsgLoginComplete {
+		t.Fatalf("expected bootstrap stream to end with 0x2715, got 0x%04X", bootstrap[len(bootstrap)-1].MsgType)
 	}
 
 	clientConn.Close()
@@ -673,9 +887,10 @@ func TestGameplayHandlersCombatSkillQuestEquipmentAndSync(t *testing.T) {
 
 	client := newGameTestClient(clientConn)
 	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-	_ = client.recvPacket(t, 2*time.Second) // login complete
+	_ = recvBootstrapUntilLoginComplete(t, client)
 
 	client.sendPacket(t, MsgCombatUpdate, []byte{4})
 	c1 := client.recvPacket(t, 2*time.Second)
@@ -755,11 +970,11 @@ func TestRelogPreservesPositionEquipmentAndQuestProgress(t *testing.T) {
 
 		client := newGameTestClient(clientConn)
 		client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+		_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
 		client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
 		client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
-		for range post {
-			_ = client.recvPacket(t, 2*time.Second)
-		}
+		_ = post
+		_ = recvBootstrapUntilLoginComplete(t, client)
 		act(client)
 		clientConn.Close()
 		<-done
@@ -842,5 +1057,696 @@ func TestRelogPreservesPositionEquipmentAndQuestProgress(t *testing.T) {
 	}
 	if equipItem != 9001 {
 		t.Fatalf("equipment item mismatch: got %d want 9001", equipItem)
+	}
+}
+
+func TestEquipmentSyncEquipAndUnequip(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	positiveProbePayload := buildEquipmentProbePayload(2, 9001)
+	client.sendPacket(t, 0x2782, positiveProbePayload)
+	if pkt, ok := client.recvPacketMaybe(150 * time.Millisecond); ok {
+		t.Fatalf("positive probe should not emit immediate ack, got 0x%04X", pkt.MsgType)
+	}
+
+	equipPayload := buildEquipmentSyncPayload(2, 9001)
+	client.sendPacket(t, MsgEquipmentSync, equipPayload)
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("equip sync response type mismatch: 0x%04X", pkt.MsgType)
+	} else {
+		if len(pkt.Payload) < 36 {
+			t.Fatalf("equip sync payload too short: %d", len(pkt.Payload))
+		}
+		if bytes.Equal(pkt.Payload[28:36], equipPayload[28:36]) {
+			t.Fatalf("equip sync tail should be server-patched")
+		}
+		if got := binary.LittleEndian.Uint32(pkt.Payload[32:36]); got != equipmentSyncAckSessionTag {
+			t.Fatalf("equip sync session tag mismatch: got 0x%08X want 0x%08X", got, equipmentSyncAckSessionTag)
+		}
+	}
+
+	probePayload := buildEquipmentProbePayload(1, ^uint32(3))
+	client.sendPacket(t, 0x2782, probePayload)
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("equip probe delta response type mismatch: 0x%04X", pkt.MsgType)
+	} else {
+		if len(pkt.Payload) < 56 {
+			t.Fatalf("equip probe delta payload too short: %d", len(pkt.Payload))
+		}
+		if got := binary.LittleEndian.Uint32(pkt.Payload[52:56]); got != 9001 {
+			t.Fatalf("equip probe delta item mismatch: got %d want 9001", got)
+		}
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("equip probe delta ack response type mismatch: 0x%04X", pkt.MsgType)
+	}
+
+	unequipPayload := buildEquipmentSyncPayload(2, ^uint32(0))
+	client.sendPacket(t, MsgEquipmentSync, unequipPayload)
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("unequip sync response type mismatch: 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+
+	itemID, err := st.GetAnyEquipmentItemID(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("GetAnyEquipmentItemID: %v", err)
+	}
+	if itemID != 0 {
+		t.Fatalf("expected unequipped item id 0, got %d", itemID)
+	}
+}
+
+func TestEquipmentSyncHintPrimedFlowEmitsDeltaBeforeSync(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	client.sendPacket(t, MsgEquipmentSyncHint, buildEquipmentSyncHintPayload())
+	client.sendPacket(t, 0x2782, buildEquipmentProbePayload(1, 9001))
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(1, 9001))
+
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("expected equipment delta, got 0x%04X", pkt.MsgType)
+	} else if len(pkt.Payload) < 56 {
+		t.Fatalf("equipment delta payload too short: %d", len(pkt.Payload))
+	} else if got := binary.LittleEndian.Uint32(pkt.Payload[52:56]); got != 9001 {
+		t.Fatalf("equipment delta item mismatch: got %d want 9001", got)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("expected equipment delta ack, got 0x%04X", pkt.MsgType)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Without a new 0x27D8 hint, follow-up sync should not emit another delta burst.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(1, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("follow-up equipment sync response type mismatch: 0x%04X", pkt.MsgType)
+	}
+	if pkt, ok := client.recvPacketMaybe(150 * time.Millisecond); ok {
+		t.Fatalf("unexpected extra packet after follow-up sync: 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[1] != 9001 {
+		t.Fatalf("expected persisted slot 1 item 9001, got %d", got[1])
+	}
+	if got[2] != 0 {
+		t.Fatalf("expected persisted slot 2 item 0, got %d", got[2])
+	}
+}
+
+func TestEquipmentProbeClearSignalClearsSlotAndEmitsZeroDelta(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Equip first so we have a non-zero slot state.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(1, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Clear-signal probe should force zero delta + zero-slot state.
+	client.sendPacket(t, 0x2782, buildEquipmentProbeClearPayload(1))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("expected equipment delta, got 0x%04X", pkt.MsgType)
+	} else if len(pkt.Payload) < 56 {
+		t.Fatalf("equipment delta payload too short: %d", len(pkt.Payload))
+	} else if got := binary.LittleEndian.Uint32(pkt.Payload[52:56]); got != 0 {
+		t.Fatalf("equipment delta item mismatch: got %d want 0", got)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("expected equipment delta ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Follow-up negative probe should no longer resurrect old item.
+	client.sendPacket(t, 0x2782, buildEquipmentProbePayload(1, ^uint32(3)))
+	if pkt, ok := client.recvPacketMaybe(150 * time.Millisecond); ok {
+		t.Fatalf("unexpected packet after cleared probe fallback: 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	itemID, err := st.GetAnyEquipmentItemID(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("GetAnyEquipmentItemID: %v", err)
+	}
+	if itemID != 0 {
+		t.Fatalf("expected cleared equipment item id 0, got %d", itemID)
+	}
+}
+
+func TestEquipmentProbePairWithoutClientSyncStillEmitsSyntheticSyncAck(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Prime sync template from a regular equip sync roundtrip.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(2, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Probe pair without a client 0x2748 should still produce delta+ack+synthetic 0x2748.
+	client.sendPacket(t, MsgEquipmentSyncHint, buildEquipmentSyncHintPayload())
+	client.sendPacket(t, 0x2782, buildEquipmentProbePayload(1, 9001))
+	client.sendPacket(t, 0x2782, buildEquipmentProbeClearPayload(2))
+
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("expected equipment delta, got 0x%04X", pkt.MsgType)
+	} else if len(pkt.Payload) < 56 {
+		t.Fatalf("equipment delta payload too short: %d", len(pkt.Payload))
+	} else if got := binary.LittleEndian.Uint32(pkt.Payload[52:56]); got != 0 {
+		t.Fatalf("equipment delta item mismatch: got %d want 0", got)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("expected equipment delta ack, got 0x%04X", pkt.MsgType)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected synthetic equipment sync ack, got 0x%04X", pkt.MsgType)
+	} else {
+		if len(pkt.Payload) < 20 {
+			t.Fatalf("synthetic equipment sync payload too short: %d", len(pkt.Payload))
+		}
+		if gotSlot := binary.LittleEndian.Uint32(pkt.Payload[12:16]); gotSlot != 1 {
+			t.Fatalf("synthetic equipment sync slot mismatch: got %d want 1", gotSlot)
+		}
+		if gotItem := binary.LittleEndian.Uint32(pkt.Payload[16:20]); gotItem != 9001 {
+			t.Fatalf("synthetic equipment sync item mismatch: got %d want 9001", gotItem)
+		}
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[1] != 9001 {
+		t.Fatalf("expected persisted slot 1 item 9001, got %d", got[1])
+	}
+	if got[2] != 0 {
+		t.Fatalf("expected persisted slot 2 item 0, got %d", got[2])
+	}
+}
+
+func TestEquipmentProbePairClearThenPositiveEmitsSyntheticSyncAck(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Prime sync template from a regular equip sync roundtrip.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(2, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Some live flows arrive as clear probe first, then positive item probe.
+	client.sendPacket(t, MsgEquipmentSyncHint, buildEquipmentSyncHintPayload())
+	client.sendPacket(t, 0x2782, buildEquipmentProbeClearPayload(2))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("expected equipment delta after clear probe, got 0x%04X", pkt.MsgType)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("expected equipment delta ack after clear probe, got 0x%04X", pkt.MsgType)
+	}
+
+	client.sendPacket(t, 0x2782, buildEquipmentProbePayload(1, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected synthetic equipment sync ack after clear->positive probes, got 0x%04X", pkt.MsgType)
+	} else {
+		if len(pkt.Payload) < 24 {
+			t.Fatalf("synthetic equipment sync payload too short: %d", len(pkt.Payload))
+		}
+		if gotSlot := binary.LittleEndian.Uint32(pkt.Payload[12:16]); gotSlot != 1 {
+			t.Fatalf("synthetic equipment sync slot mismatch: got %d want 1", gotSlot)
+		}
+		if gotItem := binary.LittleEndian.Uint32(pkt.Payload[16:20]); gotItem != 9001 {
+			t.Fatalf("synthetic equipment sync item mismatch: got %d want 9001", gotItem)
+		}
+		wantToken := deriveEquipmentSyncTokenFromHint(0x36F4940E)
+		if gotToken := binary.LittleEndian.Uint32(pkt.Payload[20:24]); gotToken != wantToken {
+			t.Fatalf("synthetic equipment sync token mismatch: got 0x%08X want 0x%08X", gotToken, wantToken)
+		}
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[1] != 9001 {
+		t.Fatalf("expected persisted slot 1 item 9001, got %d", got[1])
+	}
+	if got[2] != 0 {
+		t.Fatalf("expected persisted slot 2 item 0, got %d", got[2])
+	}
+}
+
+func TestCharacterSyncMoveHintClearsSourceOnDirectEquipmentSync(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Seed source slot with an equipped item.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(7, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected first equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Real drag flows send 0x2744 with source/destination slots before inventory probes/sync.
+	client.sendPacket(t, MsgCharacterSync, buildCharacterSyncMovePayload(7, 1))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgCharacterSync {
+		t.Fatalf("expected character sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Destination sync arrives without an explicit clear probe for source slot.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(1, 9001))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected second equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[1] != 9001 {
+		t.Fatalf("expected persisted slot 1 item 9001, got %d", got[1])
+	}
+	if got[7] != 0 {
+		t.Fatalf("expected source slot 7 to be cleared, got %d", got[7])
+	}
+}
+
+func TestCharacterSyncMoveHintFallsBackToUniqueItemSource(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Seed one item in slot 16.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(16, 8040))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected seed equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Simulate a stale move hint source (0->15) while item actually sits in slot 16.
+	client.sendPacket(t, MsgCharacterSync, buildCharacterSyncMovePayload(0, 15))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgCharacterSync {
+		t.Fatalf("expected character sync ack, got 0x%04X", pkt.MsgType)
+	}
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(15, 8040))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected move equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[15] != 8040 {
+		t.Fatalf("expected destination slot 15 item 8040, got %d", got[15])
+	}
+	if got[16] != 0 {
+		t.Fatalf("expected inferred source slot 16 to be cleared, got %d", got[16])
+	}
+}
+
+func TestEquipmentProbeMoveDeduplicatesDuplicateItemSlots(t *testing.T) {
+	st, username, token, charName := seedGameDB(t, true)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	h := &GameHandler{
+		conn:       serverConn,
+		recvCipher: NewClientCipher(),
+		sendCipher: NewClientCipher(),
+		reader:     &PacketReader{},
+		store:      st,
+		script: &StartupScript{
+			PostToken: []scriptedPacket{
+				{MsgType: MsgLoginComplete, Payload: []byte{}},
+			},
+		},
+		opts: HandlerOptions{IdleTimeout: 2 * time.Second},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		defer serverConn.Close()
+		done <- h.Handle()
+	}()
+
+	client := newGameTestClient(clientConn)
+	client.sendPacket(t, MsgAuthGameLogin, buildGameAuthPayload(username, token))
+	_ = client.recvPacket(t, 2*time.Second) // pre-0x2716 AUTH_PLAYER_INFO
+	client.sendPacket(t, MsgRoleSelectReq, []byte(charName+"\x00"))
+	client.sendPacket(t, MsgAuthGameToken, buildGameAuthPayload(charName, token))
+	_ = recvBootstrapUntilLoginComplete(t, client)
+
+	// Create stale duplicate state (same item id in two slots), as observed in live runs.
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(14, 8040))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected first equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+	client.sendPacket(t, MsgEquipmentSync, buildEquipmentSyncPayload(16, 8040))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected second equipment sync ack, got 0x%04X", pkt.MsgType)
+	}
+
+	// Move item to slot 9 using the same clear+positive probe pattern from live captures.
+	client.sendPacket(t, MsgCharacterSync, buildCharacterSyncMovePayload(0, 9))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgCharacterSync {
+		t.Fatalf("expected character sync ack, got 0x%04X", pkt.MsgType)
+	}
+	client.sendPacket(t, 0x2782, buildEquipmentProbeClearPayload(0))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDelta {
+		t.Fatalf("expected equipment delta after clear probe, got 0x%04X", pkt.MsgType)
+	}
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentDeltaAck {
+		t.Fatalf("expected equipment delta ack after clear probe, got 0x%04X", pkt.MsgType)
+	}
+	client.sendPacket(t, 0x2782, buildEquipmentProbePayload(9, 8040))
+	if pkt := client.recvPacket(t, 2*time.Second); pkt.MsgType != MsgEquipmentSync {
+		t.Fatalf("expected synthetic equipment sync after positive probe, got 0x%04X", pkt.MsgType)
+	}
+
+	clientConn.Close()
+	<-done
+
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	slots, err := st.ListEquipmentSlots(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("ListEquipmentSlots: %v", err)
+	}
+	got := map[int]int{}
+	for _, slot := range slots {
+		got[slot.Slot] = slot.ItemID
+	}
+	if got[9] != 8040 {
+		t.Fatalf("expected destination slot 9 item 8040, got %d", got[9])
+	}
+	if got[14] != 0 {
+		t.Fatalf("expected duplicate slot 14 to be cleared, got %d", got[14])
+	}
+	if got[16] != 0 {
+		t.Fatalf("expected duplicate slot 16 to be cleared, got %d", got[16])
 	}
 }
