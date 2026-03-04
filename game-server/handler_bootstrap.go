@@ -156,8 +156,9 @@ func (h *GameHandler) buildCharacterBootstrapPackets(
 		{MsgType: MsgPlayerFullData, Payload: buildPlayerFullDataBootstrapPayload(ch, stats)},
 	}
 	sortedNPCs := sortedNPCSpawns(h.state.WorldNPCByEntityID)
+	playerEntityID := h.playerEntityID(ch)
 	out = append(out, buildNPCEntityDataBootstrapPackets(
-		uint32(clampInt(ch.MapID, 0, 0x7FFFFFFF)),
+		playerEntityID,
 		sortedNPCs)...)
 	out = append(out, buildNPCEntitySyncBootstrapPackets(sortedNPCs)...)
 	// Keep minimal DB-authoritative equipment sync for critical hand slots.
@@ -166,10 +167,8 @@ func (h *GameHandler) buildCharacterBootstrapPackets(
 		MsgType: MsgOpenViewMapID,
 		Payload: buildOpenViewMapBootstrapPayload(h.state.OpenViewMapIDs),
 	})
-	out = append(out,
-		scriptedPacket{MsgType: MsgGuildRange, Payload: []byte{0x02, 0x00, 0x00, 0x00}},
-		scriptedPacket{MsgType: MsgUnknown27D4, Payload: make([]byte, 8)},
-	)
+	out = append(out, buildStartupCompatibilityPackets()...)
+	out = append(out, buildStartupPostLoginPackets()...)
 	out = append(out, scriptedPacket{MsgType: MsgLoginComplete, Payload: nil})
 	return out
 }
@@ -183,6 +182,11 @@ func buildPlayerFullDataBootstrapPayload(ch *store.Character, stats *store.Chara
 
 func buildOpenViewMapBootstrapPayload(mapIDs []int) []byte {
 	if len(mapIDs) == 0 {
+		mapIDs = defaultOpenViewMapIDs()
+	}
+	// Keep startup payload shape aligned with live captures.
+	// Large DB map lists (> default open-view set) can destabilize client world bootstrap.
+	if len(mapIDs) > len(defaultOpenViewMapIDs()) {
 		mapIDs = defaultOpenViewMapIDs()
 	}
 	parts := make([]string, 0, len(mapIDs))
@@ -201,6 +205,31 @@ func buildOpenViewMapBootstrapPayload(mapIDs []int) []byte {
 	payload = append(payload, 0x00)
 	payload = append(payload, bootstrapOpenViewMapTail...)
 	return payload
+}
+
+func buildStartupCompatibilityPackets() []scriptedPacket {
+	out := make([]scriptedPacket, 0, 7)
+	out = append(out,
+		scriptedPacket{MsgType: MsgUnknown2746, Payload: append([]byte(nil), startupCompatMsg2746Payload...)},
+		scriptedPacket{MsgType: MsgGuildRange, Payload: append([]byte(nil), startupCompatMsg27FDPayload...)},
+		scriptedPacket{MsgType: MsgUnknown27D4, Payload: append([]byte(nil), startupCompatMsg27D4Payload...)},
+	)
+	for _, payload := range startupCompatMsg276APayloads {
+		out = append(out, scriptedPacket{
+			MsgType: MsgUnknown276A,
+			Payload: append([]byte(nil), payload...),
+		})
+	}
+	return out
+}
+
+func buildStartupPostLoginPackets() []scriptedPacket {
+	return []scriptedPacket{
+		{
+			MsgType: MsgRoleSelectText,
+			Payload: append([]byte(nil), startupCompatMsg2733PostLoginPayload...),
+		},
+	}
 }
 
 func buildNPCEntityDataBootstrapPackets(selfEntityID uint32, npcs []store.WorldNPCSpawn) []scriptedPacket {
@@ -243,6 +272,7 @@ func buildNPCEntityDataBootstrapPackets(selfEntityID uint32, npcs []store.WorldN
 }
 
 func buildNPCEntitySyncBootstrapPackets(npcs []store.WorldNPCSpawn) []scriptedPacket {
+	_ = npcs
 	const (
 		groupCount           = bootstrapNPCEntityGroupCount
 		slotsPerGroup        = 24
@@ -253,21 +283,16 @@ func buildNPCEntitySyncBootstrapPackets(npcs []store.WorldNPCSpawn) []scriptedPa
 	out := make([]scriptedPacket, 0, groupCount*slotsPerGroup)
 	for group := 0; group < groupCount; group++ {
 		for slot := 0; slot < slotsPerGroup; slot++ {
-			payload := make([]byte, payloadLen)
+			msg := gwschema.NewEquipmentSyncPayload(payloadLen)
+			payload := msg.Bytes()
 			binary.LittleEndian.PutUint32(payload[0:4], ^uint32(0))
 			binary.LittleEndian.PutUint32(payload[4:8], 1)
 			binary.LittleEndian.PutUint32(payload[8:12], uint32(group))
-			binary.LittleEndian.PutUint32(payload[12:16], uint32(slot))
-
-			entityID := ^uint32(0)
-			npcIndex := group*slotsPerGroup + slot
-			if npcIndex < len(npcs) && npcs[npcIndex].EntityID != 0 {
-				entityID = npcs[npcIndex].EntityID
-			}
-			binary.LittleEndian.PutUint32(payload[16:20], entityID)
-			binary.LittleEndian.PutUint32(payload[20:24], 0x973622B1)
-			binary.LittleEndian.PutUint32(payload[28:32], ackVectorLo)
-			binary.LittleEndian.PutUint32(payload[32:36], ackVectorHi)
+			msg.SetSlot(slot)
+			// Startup 0x2748 sync uses slot index mirror (0..23) per group, not entity ids.
+			msg.SetItemRaw(uint32(slot))
+			msg.SetToken(0x973622B1)
+			msg.SetAck(ackVectorLo, ackVectorHi)
 			out = append(out, scriptedPacket{MsgType: MsgEquipmentSync, Payload: payload})
 		}
 	}

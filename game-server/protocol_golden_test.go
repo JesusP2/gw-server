@@ -125,6 +125,78 @@ func TestBaselineGoldenRoundtrip2731NPCEntityData(t *testing.T) {
 	assertByteEqual(t, out, orig, "0x2731")
 }
 
+func TestBaselineGoldenRoundtrip2720CoreStateA(t *testing.T) {
+	recs := loadBaselineCaptureRecords(t)
+	orig, ok := firstGamePayload(recs, MsgCoreStateA, func(payload []byte) bool {
+		return len(payload) >= gwschema.CoreStatePayloadLen
+	})
+	if !ok {
+		t.Skip("baseline capture has no 0x2720 payload")
+	}
+
+	inMsg, err := gwschema.WrapCoreStateA(orig)
+	if err != nil {
+		t.Fatalf("wrap 0x2720: %v", err)
+	}
+	out := append([]byte(nil), orig...)
+	outMsg, err := gwschema.WrapCoreStateA(out)
+	if err != nil {
+		t.Fatalf("wrap 0x2720 out: %v", err)
+	}
+	outMsg.SetEntityID(inMsg.EntityID())
+	outMsg.SetHP(inMsg.HP())
+	outMsg.SetMP(inMsg.MP())
+	assertByteEqual(t, out, orig, "0x2720")
+}
+
+func TestBaselineGoldenRoundtrip2721CoreStateB(t *testing.T) {
+	recs := loadBaselineCaptureRecords(t)
+	orig, ok := firstGamePayload(recs, MsgCoreStateB, func(payload []byte) bool {
+		return len(payload) >= gwschema.CoreStatePayloadLen
+	})
+	if !ok {
+		t.Skip("baseline capture has no 0x2721 payload")
+	}
+
+	inMsg, err := gwschema.WrapCoreStateB(orig)
+	if err != nil {
+		t.Fatalf("wrap 0x2721: %v", err)
+	}
+	out := append([]byte(nil), orig...)
+	outMsg, err := gwschema.WrapCoreStateB(out)
+	if err != nil {
+		t.Fatalf("wrap 0x2721 out: %v", err)
+	}
+	outMsg.SetXBits(inMsg.XBits())
+	outMsg.SetYBits(inMsg.YBits())
+	outMsg.SetZBits(inMsg.ZBits())
+	assertByteEqual(t, out, orig, "0x2721")
+}
+
+func TestBaselineGoldenRoundtrip2729CoreStateC(t *testing.T) {
+	recs := loadBaselineCaptureRecords(t)
+	orig, ok := firstGamePayload(recs, MsgCoreStateC, func(payload []byte) bool {
+		return len(payload) >= gwschema.CoreStatePayloadLen
+	})
+	if !ok {
+		t.Skip("baseline capture has no 0x2729 payload")
+	}
+
+	inMsg, err := gwschema.WrapCoreStateC(orig)
+	if err != nil {
+		t.Fatalf("wrap 0x2729: %v", err)
+	}
+	out := append([]byte(nil), orig...)
+	outMsg, err := gwschema.WrapCoreStateC(out)
+	if err != nil {
+		t.Fatalf("wrap 0x2729 out: %v", err)
+	}
+	outMsg.SetValueA(inMsg.ValueA())
+	outMsg.SetValueB(inMsg.ValueB())
+	outMsg.SetValueC(inMsg.ValueC())
+	assertByteEqual(t, out, orig, "0x2729")
+}
+
 func TestBaselineGoldenRoundtrip272DNPCEntityDetail(t *testing.T) {
 	recs := loadBaselineCaptureRecords(t)
 	orig, ok := firstGamePayload(recs, MsgEntityData, func(payload []byte) bool {
@@ -150,6 +222,29 @@ func TestBaselineGoldenRoundtrip272DNPCEntityDetail(t *testing.T) {
 	sigLo, sigHi := inMsg.Signature()
 	outMsg.SetSignature(sigLo, sigHi)
 	assertByteEqual(t, out, orig, "0x272D")
+}
+
+func TestBaselineGoldenRoundtrip2852EntityAttr(t *testing.T) {
+	recs := loadBaselineCaptureRecords(t)
+	orig, ok := firstGamePayload(recs, MsgEntityAttr, func(payload []byte) bool {
+		return len(payload) >= gwschema.EntityAttrPayloadLen
+	})
+	if !ok {
+		t.Skip("baseline capture has no 0x2852 payload")
+	}
+
+	inMsg, err := gwschema.WrapEntityAttr(orig)
+	if err != nil {
+		t.Fatalf("wrap 0x2852: %v", err)
+	}
+	out := append([]byte(nil), orig...)
+	outMsg, err := gwschema.WrapEntityAttr(out)
+	if err != nil {
+		t.Fatalf("wrap 0x2852 out: %v", err)
+	}
+	outMsg.SetEntityID(inMsg.EntityID())
+	outMsg.SetState(inMsg.State())
+	assertByteEqual(t, out, orig, "0x2852")
 }
 
 func TestBaselineGoldenRoundtrip27D9EquipmentDelta(t *testing.T) {
@@ -201,6 +296,31 @@ func TestBaselineGoldenRoundtrip27DAEquipmentDeltaAck(t *testing.T) {
 	assertByteEqual(t, out, orig, "0x27DA")
 }
 
+func TestBaselineGoldenRoundtrip27D2MoveUpdate(t *testing.T) {
+	recs := loadBaselineCaptureRecords(t)
+	orig, ok := firstGamePayload(recs, MsgMoveUpdate, func(payload []byte) bool {
+		return len(payload) >= gwschema.MoveUpdateMinPayloadLen
+	})
+	if !ok {
+		t.Skip("baseline capture has no 0x27D2 payload")
+	}
+
+	inMsg, err := gwschema.WrapMoveUpdate(orig)
+	if err != nil {
+		t.Fatalf("wrap 0x27D2: %v", err)
+	}
+	out := append([]byte(nil), orig...)
+	outMsg, err := gwschema.WrapMoveUpdate(out)
+	if err != nil {
+		t.Fatalf("wrap 0x27D2 out: %v", err)
+	}
+	outMsg.SetEntityID(inMsg.EntityID())
+	outMsg.SetXBits(inMsg.XBits())
+	outMsg.SetYBits(inMsg.YBits())
+	outMsg.SetZBits(inMsg.ZBits())
+	assertByteEqual(t, out, orig, "0x27D2")
+}
+
 func TestRuntimeBuildersUseTypedSchemaDefaults(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -208,6 +328,95 @@ func TestRuntimeBuildersUseTypedSchemaDefaults(t *testing.T) {
 		build  func() []byte
 		verify func([]byte) error
 	}{
+		{
+			name: "0x2720",
+			msg:  MsgCoreStateA,
+			build: func() []byte {
+				return buildCoreStateAPayload(1112, 100, 50)
+			},
+			verify: func(payload []byte) error {
+				msg, err := gwschema.WrapCoreStateA(payload)
+				if err != nil {
+					return err
+				}
+				if got := msg.EntityID(); got != 1112 {
+					return fmt.Errorf("entity mismatch: got=%d want=1112", got)
+				}
+				if got := msg.HP(); got != 100 {
+					return fmt.Errorf("hp mismatch: got=%d want=100", got)
+				}
+				if got := msg.MP(); got != 50 {
+					return fmt.Errorf("mp mismatch: got=%d want=50", got)
+				}
+				return nil
+			},
+		},
+		{
+			name: "0x2721",
+			msg:  MsgCoreStateB,
+			build: func() []byte {
+				return buildCoreStateBPayload(0x41200000, 0xC2480000, 0x3F800000)
+			},
+			verify: func(payload []byte) error {
+				msg, err := gwschema.WrapCoreStateB(payload)
+				if err != nil {
+					return err
+				}
+				if got := msg.XBits(); got != 0x41200000 {
+					return fmt.Errorf("x mismatch: got=0x%08X want=0x41200000", got)
+				}
+				if got := msg.YBits(); got != 0xC2480000 {
+					return fmt.Errorf("y mismatch: got=0x%08X want=0xC2480000", got)
+				}
+				if got := msg.ZBits(); got != 0x3F800000 {
+					return fmt.Errorf("z mismatch: got=0x%08X want=0x3F800000", got)
+				}
+				return nil
+			},
+		},
+		{
+			name: "0x2729",
+			msg:  MsgCoreStateC,
+			build: func() []byte {
+				return buildCoreStateCPayload(1, 2, 3)
+			},
+			verify: func(payload []byte) error {
+				msg, err := gwschema.WrapCoreStateC(payload)
+				if err != nil {
+					return err
+				}
+				if got := msg.ValueA(); got != 1 {
+					return fmt.Errorf("a mismatch: got=%d want=1", got)
+				}
+				if got := msg.ValueB(); got != 2 {
+					return fmt.Errorf("b mismatch: got=%d want=2", got)
+				}
+				if got := msg.ValueC(); got != 3 {
+					return fmt.Errorf("c mismatch: got=%d want=3", got)
+				}
+				return nil
+			},
+		},
+		{
+			name: "0x2852",
+			msg:  MsgEntityAttr,
+			build: func() []byte {
+				return buildEntityAttrPayload(10525, 1)
+			},
+			verify: func(payload []byte) error {
+				msg, err := gwschema.WrapEntityAttr(payload)
+				if err != nil {
+					return err
+				}
+				if got := msg.EntityID(); got != 10525 {
+					return fmt.Errorf("entity mismatch: got=%d want=10525", got)
+				}
+				if got := msg.State(); got != 1 {
+					return fmt.Errorf("state mismatch: got=%d want=1", got)
+				}
+				return nil
+			},
+		},
 		{
 			name:  "0x27D9",
 			msg:   MsgEquipmentDelta,

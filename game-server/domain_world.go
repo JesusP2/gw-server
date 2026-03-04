@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	gwschema "godswar-common/gwproto/schema"
 	"godswar-game/store"
 )
 
@@ -113,31 +114,34 @@ func (d *worldDomain) emitCoreStateUpdates(activeChar *store.Character) error {
 	if activeChar == nil {
 		return nil
 	}
-	playerEntityID := uint32(clampInt(activeChar.MapID, 0, 0x7FFFFFFF))
+	playerEntityID := h.playerEntityID(activeChar)
 	ctx := context.Background()
 	stats, err := h.store.GetCharacterStats(ctx, activeChar.ID)
 	if err != nil {
 		return fmt.Errorf("load stats for core updates: %w", err)
 	}
 
-	if err := sendUint32Packet(h, MsgCoreStateA,
+	if err := h.sendRaw(BuildPacket(MsgCoreStateA, buildCoreStateAPayload(
 		playerEntityID,
 		uint32(stats.HP),
-		uint32(stats.MP)); err != nil {
+		uint32(stats.MP),
+	))); err != nil {
 		return fmt.Errorf("send 0x2720: %w", err)
 	}
 
-	if err := sendUint32Packet(h, MsgCoreStateB,
+	if err := h.sendRaw(BuildPacket(MsgCoreStateB, buildCoreStateBPayload(
 		mathFloat32Bits(activeChar.X),
 		mathFloat32Bits(activeChar.Y),
-		mathFloat32Bits(activeChar.Z)); err != nil {
+		mathFloat32Bits(activeChar.Z),
+	))); err != nil {
 		return fmt.Errorf("send 0x2721: %w", err)
 	}
 
-	if err := sendUint32Packet(h, MsgCoreStateC,
+	if err := h.sendRaw(BuildPacket(MsgCoreStateC, buildCoreStateCPayload(
 		playerEntityID,
 		uint32(stats.Level),
-		uint32(stats.XP)); err != nil {
+		uint32(stats.XP),
+	))); err != nil {
 		return fmt.Errorf("send 0x2729: %w", err)
 	}
 	return nil
@@ -145,13 +149,17 @@ func (d *worldDomain) emitCoreStateUpdates(activeChar *store.Character) error {
 
 func (d *worldDomain) handleMoveUpdate(activeChar *store.Character, payload []byte) error {
 	h := d.handler
-	if activeChar == nil || len(payload) < 16 {
+	if activeChar == nil {
+		return nil
+	}
+	move, err := gwschema.WrapMoveUpdate(payload)
+	if err != nil {
 		return nil
 	}
 
-	x := mathFloat32FromBits(binary.LittleEndian.Uint32(payload[4:8]))
-	y := mathFloat32FromBits(binary.LittleEndian.Uint32(payload[8:12]))
-	z := mathFloat32FromBits(binary.LittleEndian.Uint32(payload[12:16]))
+	x := mathFloat32FromBits(move.XBits())
+	y := mathFloat32FromBits(move.YBits())
+	z := mathFloat32FromBits(move.ZBits())
 	activeChar.X, activeChar.Y, activeChar.Z = x, y, z
 	h.state.LastMovement = time.Now()
 
@@ -179,7 +187,7 @@ func (d *worldDomain) syncNPCVisibility(activeChar *store.Character) error {
 		return nil
 	}
 
-	playerEntityID := uint32(clampInt(activeChar.MapID, 0, 0x7FFFFFFF))
+	playerEntityID := h.playerEntityID(activeChar)
 	candidates := make([]npcDistanceCandidate, 0, len(h.state.WorldNPCByEntityID))
 	for entityID, npc := range h.state.WorldNPCByEntityID {
 		distSq := npcDistSq(activeChar, npc)
@@ -244,7 +252,7 @@ func (d *worldDomain) syncNPCVisibility(activeChar *store.Character) error {
 		if err := d.sendNPCVisibilityPair(playerEntityID, entityID, 1); err != nil {
 			return err
 		}
-		if err := sendUint32Packet(h, MsgEntityAttr, entityID, 1); err != nil {
+		if err := h.sendRaw(BuildPacket(MsgEntityAttr, buildEntityAttrPayload(entityID, 1))); err != nil {
 			return fmt.Errorf("send 0x2852 npc entity attr entity=%d: %w", entityID, err)
 		}
 		log.Printf("[GAME] NPC enter player_entity=%d npc_entity=%d", playerEntityID, entityID)
@@ -259,15 +267,46 @@ func (d *worldDomain) syncNPCVisibility(activeChar *store.Character) error {
 
 func (d *worldDomain) sendNPCVisibilityPair(playerEntityID uint32, npcEntityID uint32, state uint32) error {
 	h := d.handler
-	if err := sendUint32Packet(h, MsgCoreStateC, playerEntityID, npcEntityID, state); err != nil {
+	if err := h.sendRaw(BuildPacket(MsgCoreStateC, buildCoreStateCPayload(playerEntityID, npcEntityID, state))); err != nil {
 		return fmt.Errorf("send 0x2729 player->npc visibility state=%d player=%d npc=%d: %w",
 			state, playerEntityID, npcEntityID, err)
 	}
-	if err := sendUint32Packet(h, MsgCoreStateC, npcEntityID, playerEntityID, state); err != nil {
+	if err := h.sendRaw(BuildPacket(MsgCoreStateC, buildCoreStateCPayload(npcEntityID, playerEntityID, state))); err != nil {
 		return fmt.Errorf("send 0x2729 npc->player visibility state=%d npc=%d player=%d: %w",
 			state, npcEntityID, playerEntityID, err)
 	}
 	return nil
+}
+
+func buildCoreStateAPayload(entityID uint32, hp uint32, mp uint32) []byte {
+	msg := gwschema.NewCoreStateAPayload()
+	msg.SetEntityID(entityID)
+	msg.SetHP(hp)
+	msg.SetMP(mp)
+	return msg.Bytes()
+}
+
+func buildCoreStateBPayload(xBits uint32, yBits uint32, zBits uint32) []byte {
+	msg := gwschema.NewCoreStateBPayload()
+	msg.SetXBits(xBits)
+	msg.SetYBits(yBits)
+	msg.SetZBits(zBits)
+	return msg.Bytes()
+}
+
+func buildCoreStateCPayload(a uint32, b uint32, c uint32) []byte {
+	msg := gwschema.NewCoreStateCPayload()
+	msg.SetValueA(a)
+	msg.SetValueB(b)
+	msg.SetValueC(c)
+	return msg.Bytes()
+}
+
+func buildEntityAttrPayload(entityID uint32, state uint32) []byte {
+	msg := gwschema.NewEntityAttrPayload()
+	msg.SetEntityID(entityID)
+	msg.SetState(state)
+	return msg.Bytes()
 }
 
 func npcDistSq(activeChar *store.Character, npc store.WorldNPCSpawn) float64 {

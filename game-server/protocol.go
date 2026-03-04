@@ -17,6 +17,8 @@ const (
 	MsgOpenViewMapID  = 0x2859
 	MsgNPCEntityData  = 0x2731
 	MsgEntityData     = 0x272D
+	MsgUnknown2746    = 0x2746
+	MsgUnknown276A    = 0x276A
 
 	MsgHeartbeatTick     = gwproto.MsgHeartbeatTick
 	MsgHeartbeatAlt      = gwproto.MsgHeartbeatAlt

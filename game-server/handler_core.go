@@ -63,6 +63,7 @@ type connectionState struct {
 	SessionToken              string
 	SelectedCharacterID       int64
 	SelectedCharacterName     string
+	PlayerEntityID            uint32
 	LastHeartbeat             time.Time
 	LastMovement              time.Time
 	LastEquipSyncHint         time.Time
@@ -207,4 +208,25 @@ func (h *GameHandler) sendScript(phase string, packets []scriptedPacket) error {
 			phase, i+1, p.MsgType, packetName(p.MsgType), len(p.Payload))
 	}
 	return nil
+}
+
+func (h *GameHandler) playerEntityID(ch *store.Character) uint32 {
+	if h != nil && h.state != nil && h.state.PlayerEntityID != 0 {
+		return h.state.PlayerEntityID
+	}
+
+	candidate := uint32(0)
+	if ch != nil && ch.ID > 0 && ch.ID <= int64(^uint32(0)) {
+		candidate = uint32(ch.ID)
+	} else if h != nil && h.state != nil && h.state.SelectedCharacterID > 0 && h.state.SelectedCharacterID <= int64(^uint32(0)) {
+		candidate = uint32(h.state.SelectedCharacterID)
+	}
+	if candidate == 0 {
+		candidate = 1
+	}
+
+	if h != nil && h.state != nil {
+		h.state.PlayerEntityID = candidate
+	}
+	return candidate
 }

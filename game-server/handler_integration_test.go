@@ -549,6 +549,16 @@ func TestGameHandlerMovementPersistsAndEmitsCoreState(t *testing.T) {
 
 func TestHeartbeatStartupCadenceAfterLoginComplete(t *testing.T) {
 	st, username, token, charName := seedGameDB(t, true)
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	expectedEntityID := uint32(ch.ID)
+
 	serverConn, clientConn := net.Pipe()
 	defer clientConn.Close()
 
@@ -579,14 +589,31 @@ func TestHeartbeatStartupCadenceAfterLoginComplete(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		client.sendPacket(t, MsgHeartbeatTick, nil)
-		if got := client.recvPacket(t, 2*time.Second).MsgType; got != MsgCoreStateA {
+		pA := client.recvPacket(t, 2*time.Second)
+		if got := pA.MsgType; got != MsgCoreStateA {
 			t.Fatalf("heartbeat %d expected 0x2720, got 0x%04X", i, got)
 		}
-		if got := client.recvPacket(t, 2*time.Second).MsgType; got != MsgCoreStateB {
+		if len(pA.Payload) < 4 {
+			t.Fatalf("heartbeat %d 0x2720 short payload len=%d", i, len(pA.Payload))
+		}
+		if got := binary.LittleEndian.Uint32(pA.Payload[0:4]); got != expectedEntityID {
+			t.Fatalf("heartbeat %d 0x2720 entity mismatch: got %d want %d", i, got, expectedEntityID)
+		}
+
+		pB := client.recvPacket(t, 2*time.Second)
+		if got := pB.MsgType; got != MsgCoreStateB {
 			t.Fatalf("heartbeat %d expected 0x2721, got 0x%04X", i, got)
 		}
-		if got := client.recvPacket(t, 2*time.Second).MsgType; got != MsgCoreStateC {
+
+		pC := client.recvPacket(t, 2*time.Second)
+		if got := pC.MsgType; got != MsgCoreStateC {
 			t.Fatalf("heartbeat %d expected 0x2729, got 0x%04X", i, got)
+		}
+		if len(pC.Payload) < 4 {
+			t.Fatalf("heartbeat %d 0x2729 short payload len=%d", i, len(pC.Payload))
+		}
+		if got := binary.LittleEndian.Uint32(pC.Payload[0:4]); got != expectedEntityID {
+			t.Fatalf("heartbeat %d 0x2729 valueA mismatch: got %d want %d", i, got, expectedEntityID)
 		}
 	}
 
@@ -803,6 +830,16 @@ func TestGameHandlerIdleTimeout(t *testing.T) {
 
 func TestStartupSequenceSnapshotShape(t *testing.T) {
 	st, username, token, charName := seedGameDB(t, true)
+	ctx := context.Background()
+	ch, err := st.GetCharacterByAccountAndName(ctx, 1, charName)
+	if err != nil {
+		t.Fatalf("GetCharacterByAccountAndName: %v", err)
+	}
+	if ch == nil {
+		t.Fatalf("expected character")
+	}
+	expectedEntityID := uint32(ch.ID)
+
 	serverConn, clientConn := net.Pipe()
 	defer clientConn.Close()
 
@@ -834,11 +871,24 @@ func TestStartupSequenceSnapshotShape(t *testing.T) {
 	if bootstrap[0].MsgType != MsgPlayerFullData {
 		t.Fatalf("expected first bootstrap packet 0x2723, got 0x%04X", bootstrap[0].MsgType)
 	}
+	if len(bootstrap[0].Payload) < 4 {
+		t.Fatalf("expected 0x2723 payload >= 4 bytes, got %d", len(bootstrap[0].Payload))
+	}
+	if got := binary.LittleEndian.Uint32(bootstrap[0].Payload[0:4]); got != expectedEntityID {
+		t.Fatalf("0x2723 entity mismatch: got %d want %d", got, expectedEntityID)
+	}
 	if pkt := nthPacketByType(bootstrap, MsgOpenViewMapID, 1); pkt == nil {
 		t.Fatalf("expected bootstrap stream to include 0x2859")
 	}
 	if pkt := nthPacketByType(bootstrap, MsgNPCEntityData, 1); pkt == nil {
 		t.Fatalf("expected bootstrap stream to include first 0x2731")
+	} else {
+		if len(pkt.Payload) < 4 {
+			t.Fatalf("expected 0x2731 payload >= 4 bytes, got %d", len(pkt.Payload))
+		}
+		if got := binary.LittleEndian.Uint32(pkt.Payload[0:4]); got != expectedEntityID {
+			t.Fatalf("0x2731 self entity mismatch: got %d want %d", got, expectedEntityID)
+		}
 	}
 	if pkt := nthPacketByType(bootstrap, MsgNPCEntityData, 2); pkt == nil {
 		t.Fatalf("expected bootstrap stream to include second 0x2731")

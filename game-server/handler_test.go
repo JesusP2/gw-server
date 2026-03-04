@@ -501,6 +501,42 @@ func TestBuildNPCEntityDataBootstrapPacketsUsesEntityIDs(t *testing.T) {
 	}
 }
 
+func TestBuildNPCEntitySyncBootstrapPacketsUsesSlotIndices(t *testing.T) {
+	packets := buildNPCEntitySyncBootstrapPackets(nil)
+	want := bootstrapNPCEntityGroupCount * 24
+	if len(packets) != want {
+		t.Fatalf("packet count: got %d want %d", len(packets), want)
+	}
+
+	first := packets[0]
+	if first.MsgType != MsgEquipmentSync {
+		t.Fatalf("packet type mismatch: got 0x%04X want 0x%04X", first.MsgType, MsgEquipmentSync)
+	}
+	if len(first.Payload) != bootstrapEquipmentSyncPayloadLen {
+		t.Fatalf("packet payload len mismatch: got %d want %d", len(first.Payload), bootstrapEquipmentSyncPayloadLen)
+	}
+	if got := binary.LittleEndian.Uint32(first.Payload[8:12]); got != 0 {
+		t.Fatalf("packet group mismatch: got %d want 0", got)
+	}
+	if got := binary.LittleEndian.Uint32(first.Payload[12:16]); got != 0 {
+		t.Fatalf("packet slot mismatch: got %d want 0", got)
+	}
+	if got := binary.LittleEndian.Uint32(first.Payload[16:20]); got != 0 {
+		t.Fatalf("packet item mismatch: got %d want 0", got)
+	}
+	if got := binary.LittleEndian.Uint32(first.Payload[28:32]); got != 0x0019FCC4 {
+		t.Fatalf("packet ack lo mismatch: got 0x%08X want 0x0019FCC4", got)
+	}
+	if got := binary.LittleEndian.Uint32(first.Payload[32:36]); got != 0x007FE49B {
+		t.Fatalf("packet ack hi mismatch: got 0x%08X want 0x007FE49B", got)
+	}
+
+	lastFirstGroup := packets[23]
+	if got := binary.LittleEndian.Uint32(lastFirstGroup.Payload[16:20]); got != 23 {
+		t.Fatalf("last slot item mismatch: got %d want 23", got)
+	}
+}
+
 func TestSortedNPCEntityIDs(t *testing.T) {
 	npcs := map[uint32]store.WorldNPCSpawn{
 		10530: {},
@@ -575,6 +611,24 @@ func TestClampInt(t *testing.T) {
 	}
 	if got := clampInt(3, 0, 10); got != 3 {
 		t.Fatalf("clamp in-range: got %d", got)
+	}
+}
+
+func TestPlayerEntityIDPrefersSelectedCharacter(t *testing.T) {
+	h := &GameHandler{state: newConnectionState()}
+	ch := &store.Character{ID: 42}
+	if got := h.playerEntityID(ch); got != 42 {
+		t.Fatalf("entity id: got %d want 42", got)
+	}
+	if h.state.PlayerEntityID != 42 {
+		t.Fatalf("state entity id: got %d want 42", h.state.PlayerEntityID)
+	}
+}
+
+func TestPlayerEntityIDFallsBackToOne(t *testing.T) {
+	h := &GameHandler{state: newConnectionState()}
+	if got := h.playerEntityID(nil); got != 1 {
+		t.Fatalf("entity id fallback: got %d want 1", got)
 	}
 }
 

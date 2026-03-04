@@ -75,6 +75,10 @@ func (m EquipmentSync) ItemRaw() uint32 {
 	return v
 }
 
+func (m *EquipmentSync) SetItemRaw(raw uint32) {
+	_ = NewCursor(m.buf).PutU32(equipmentSyncItemOffset, raw)
+}
+
 func (m EquipmentSync) ItemID() int {
 	raw := m.ItemRaw()
 	if raw == ^uint32(0) {

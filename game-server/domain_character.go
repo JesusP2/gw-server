@@ -110,6 +110,7 @@ func (d *characterDomain) runWorldBootstrapPhase(loginRes *loginPhaseResult, cha
 
 		h.state.SelectedCharacterID = charRes.selectedChar.ID
 		h.state.SelectedCharacterName = charRes.selectedChar.Name
+		h.state.PlayerEntityID = h.playerEntityID(charRes.selectedChar)
 		packets := h.buildCharacterBootstrapPackets(charRes.selectedChar, stats, equipmentSlots)
 		if err := h.sendScript("db-bootstrap", packets); err != nil {
 			return fmt.Errorf("send character bootstrap packets: %w", err)
