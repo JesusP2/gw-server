@@ -22,6 +22,7 @@ const (
 	bootstrapNPCEntityGroupCount      = 4
 	bootstrapNPCEntityPacketsPerGroup = 2
 	bootstrapNPCEntityAnchorBase      = uint64(0x00064AF400000000)
+	bootstrapWorldSpawnFetchLimit     = 512
 
 	bootstrapOpenViewMapIDsCSV = "0,1,2,4,38,44,207,6,7,9,10,15,16,17,18,19,20,21,22,27,42,57"
 )
@@ -94,11 +95,11 @@ func (h *GameHandler) primeWorldState(mapID int) (int, error) {
 		mobSpawns []store.WorldMobSpawn
 	)
 	for i, candidateMapID := range candidates {
-		npcs, err := h.store.ListNPCSpawnsByMap(ctx, candidateMapID, 128)
+		npcs, err := h.store.ListNPCSpawnsByMap(ctx, candidateMapID, bootstrapWorldSpawnFetchLimit)
 		if err != nil {
 			return resolvedMapID, fmt.Errorf("list npc spawns map=%d: %w", candidateMapID, err)
 		}
-		mobs, err := h.store.ListMobSpawnsByMap(ctx, candidateMapID, 128)
+		mobs, err := h.store.ListMobSpawnsByMap(ctx, candidateMapID, bootstrapWorldSpawnFetchLimit)
 		if err != nil {
 			return resolvedMapID, fmt.Errorf("list mob spawns map=%d: %w", candidateMapID, err)
 		}

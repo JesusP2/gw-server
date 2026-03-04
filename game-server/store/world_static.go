@@ -425,6 +425,7 @@ func loadWorldStaticDataset(clientRoot string) (*worldStaticDataset, error) {
 	questNPCSpawns := parseNPCSpawnsFromQuests(quests, mapByIndex, npcTemplateByKey)
 	sceneNPCSpawns := parseNPCSpawnsFromScenes(clientRoot, mapRecords, npcTemplateByKey)
 	npcSpawns := mergeNPCSpawnsUsingQuestCoords(questNPCSpawns, sceneNPCSpawns)
+	npcSpawns = appendCaptureHintOnlyNPCSpawns(npcSpawns, mapRecords, npcTemplateByKey)
 	mobSpawns := parseMobSpawnsFromQuestsAndAddresses(clientRoot, quests, mapRecords, mapDefaultMobTemplate)
 
 	ensureNPCTemplatesForSpawns(npcTemplateByKey, npcSpawns)
@@ -679,7 +680,7 @@ func parseMobTemplates(clientRoot string, maps []worldMapRecord) ([]mobTemplateR
 
 func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) []npcSpawnRecord {
 	if len(sceneSpawns) == 0 {
-		return questSpawns
+		return dedupeNPCSpawnsByMapAndKeyWithHints(questSpawns)
 	}
 	type mk struct {
 		MapID  int
@@ -698,9 +699,15 @@ func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) [
 	for _, rec := range questSpawns {
 		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
 		covered[key] = struct{}{}
-		// Keep quest/live-build coordinates authoritative.
-		// Only enrich heading from scene packs when available.
-		if sceneRec, ok := sceneByKey[key]; ok {
+		if hint, ok := lookupNPCSpawnHint(rec.MapID, rec.NPCKey); ok {
+			rec.X = hint.X
+			rec.Y = hint.Y
+			rec.Z = hint.Z
+			rec.Heading = hint.Heading
+			rec.Source = "capture_npc_hint"
+		} else if sceneRec, ok := sceneByKey[key]; ok {
+			// Keep quest/live-build coordinates authoritative when no
+			// direct capture hint exists; use scene only for heading.
 			rec.Heading = sceneRec.Heading
 		}
 		out = append(out, rec)
@@ -712,10 +719,175 @@ func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) [
 		if _, ok := covered[key]; ok {
 			continue
 		}
-		rec.Source = "scene_npc_fallback"
+		if hint, ok := lookupNPCSpawnHint(rec.MapID, rec.NPCKey); ok {
+			rec.X = hint.X
+			rec.Y = hint.Y
+			rec.Z = hint.Z
+			rec.Heading = hint.Heading
+			rec.Source = "capture_npc_hint"
+		} else {
+			rec.Source = "scene_npc_fallback"
+		}
 		out = append(out, rec)
 	}
+	return dedupeNPCSpawnsByMapAndKeyWithHints(out)
+}
+
+func lookupNPCSpawnHint(mapID int, npcKey string) (npcSpawnHint, bool) {
+	if hintsByKey, ok := npcSpawnHintsByMapID[mapID]; ok {
+		if hint, ok := hintsByKey[npcKey]; ok {
+			return hint, true
+		}
+	}
+	return npcSpawnHint{}, false
+}
+
+type npcSpawnOverride struct {
+	X          float32
+	Y          float32
+	Z          float32
+	Heading    float32
+	SetHeading bool
+}
+
+var npcSpawnOverridesByMapID = map[int]map[string]npcSpawnOverride{
+	0: {
+		// User-validated Athens placement fixes.
+		// Heading is radians (Atan2-style), not degrees.
+		// Europa: 180deg = pi. Meletiou: 90deg to Europa's right = 270deg = 3pi/2.
+		"Athens_001": {X: 16.0, Y: -31.0, Z: 0.0, Heading: 4.712389, SetHeading: true},
+		"Athens_017": {X: 20.0, Y: -21.0, Z: 0.0, Heading: 3.1415927, SetHeading: true},
+	},
+}
+
+func lookupNPCSpawnOverride(mapID int, npcKey string) (npcSpawnOverride, bool) {
+	if overridesByKey, ok := npcSpawnOverridesByMapID[mapID]; ok {
+		if override, ok := overridesByKey[npcKey]; ok {
+			return override, true
+		}
+	}
+	return npcSpawnOverride{}, false
+}
+
+func dedupeNPCSpawnsByMapAndKeyWithHints(spawns []npcSpawnRecord) []npcSpawnRecord {
+	type mk struct {
+		MapID  int
+		NPCKey string
+	}
+	byKey := make(map[mk]npcSpawnRecord, len(spawns))
+	order := make([]mk, 0, len(spawns))
+
+	priority := func(source string) int {
+		switch source {
+		case "manual_npc_override":
+			return 4
+		case "capture_npc_hint":
+			return 3
+		case "quest_giver", "quest_responder":
+			return 2
+		case "scene_npc_fallback":
+			return 1
+		default:
+			return 0
+		}
+	}
+
+	for _, rec := range spawns {
+		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
+		if override, ok := lookupNPCSpawnOverride(rec.MapID, rec.NPCKey); ok {
+			rec.X = override.X
+			rec.Y = override.Y
+			rec.Z = override.Z
+			if override.SetHeading {
+				rec.Heading = override.Heading
+			}
+			rec.Source = "manual_npc_override"
+		} else if hint, ok := lookupNPCSpawnHint(rec.MapID, rec.NPCKey); ok {
+			rec.X = hint.X
+			rec.Y = hint.Y
+			rec.Z = hint.Z
+			rec.Heading = hint.Heading
+			rec.Source = "capture_npc_hint"
+		}
+		existing, ok := byKey[key]
+		if !ok {
+			byKey[key] = rec
+			order = append(order, key)
+			continue
+		}
+		if priority(rec.Source) > priority(existing.Source) {
+			byKey[key] = rec
+		}
+	}
+
+	out := make([]npcSpawnRecord, 0, len(order))
+	for _, key := range order {
+		out = append(out, byKey[key])
+	}
 	return out
+}
+
+func appendCaptureHintOnlyNPCSpawns(
+	spawns []npcSpawnRecord,
+	maps []worldMapRecord,
+	npcTemplates map[string]npcTemplateRecord,
+) []npcSpawnRecord {
+	if len(npcSpawnHintsByMapID) == 0 {
+		return spawns
+	}
+
+	type mk struct {
+		MapID  int
+		NPCKey string
+	}
+
+	mapByID := make(map[int]worldMapRecord, len(maps))
+	for _, rec := range maps {
+		if _, ok := mapByID[rec.MapID]; !ok {
+			mapByID[rec.MapID] = rec
+		}
+	}
+
+	existing := make(map[mk]struct{}, len(spawns))
+	for _, rec := range spawns {
+		existing[mk{MapID: rec.MapID, NPCKey: rec.NPCKey}] = struct{}{}
+	}
+
+	out := make([]npcSpawnRecord, 0, len(spawns)+64)
+	out = append(out, spawns...)
+	for mapID, hintsByKey := range npcSpawnHintsByMapID {
+		mapRec, ok := mapByID[mapID]
+		if !ok {
+			continue
+		}
+		for npcKey, hint := range hintsByKey {
+			key := mk{MapID: mapID, NPCKey: npcKey}
+			if _, ok := existing[key]; ok {
+				continue
+			}
+			tpl, ok := npcTemplates[npcKey]
+			if !ok {
+				continue
+			}
+			spawnName := strings.TrimSpace(tpl.DisplayName)
+			if spawnName == "" {
+				spawnName = npcKey
+			}
+			out = append(out, npcSpawnRecord{
+				MapID:     mapID,
+				MapIndex:  mapRec.MapIndex,
+				NPCKey:    npcKey,
+				SpawnName: spawnName,
+				X:         hint.X,
+				Y:         hint.Y,
+				Z:         hint.Z,
+				Heading:   hint.Heading,
+				Source:    "capture_only_hint",
+			})
+			existing[key] = struct{}{}
+		}
+	}
+	return dedupeNPCSpawnsByMapAndKeyWithHints(out)
 }
 
 func parseNPCSpawnsFromScenes(

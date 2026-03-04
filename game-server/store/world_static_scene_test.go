@@ -100,16 +100,156 @@ func TestMergeNPCSpawnsUsingQuestCoords(t *testing.T) {
 	if got[0].NPCKey != "Athens_020" {
 		t.Fatalf("expected Athens_020 first, got %+v", got[0])
 	}
-	// Quest position should win.
-	if got[0].X != 126 || got[0].Y != -201 {
-		t.Fatalf("quest coords overwritten unexpectedly: %+v", got[0])
+	// Capture hint should win for keys known from remote packets.
+	if math.Abs(float64(got[0].X-125.0)) > 0.01 || math.Abs(float64(got[0].Y-(-200.0))) > 0.01 {
+		t.Fatalf("capture hint coords not applied: %+v", got[0])
 	}
-	// Heading should be enriched from scene.
-	if math.Abs(float64(got[0].Heading-1.7)) > 0.0001 {
-		t.Fatalf("heading not enriched: %+v", got[0])
+	if got[0].Source != "capture_npc_hint" {
+		t.Fatalf("expected capture_npc_hint source: %+v", got[0])
 	}
 
 	if got[1].NPCKey != "Athens_999" || got[1].Source != "scene_npc_fallback" {
 		t.Fatalf("scene fallback missing: %+v", got[1])
+	}
+}
+
+func TestMergeNPCSpawnsUsingQuestCoordsAppliesCaptureHintToFallback(t *testing.T) {
+	quest := []npcSpawnRecord{}
+	scene := []npcSpawnRecord{
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_021",
+			X: 141, Y: -146, Z: 0, Heading: 3.0, Source: "scene_npc",
+		},
+	}
+	got := mergeNPCSpawnsUsingQuestCoords(quest, scene)
+	if len(got) != 1 {
+		t.Fatalf("merged count: got %d want 1", len(got))
+	}
+	if got[0].Source != "capture_npc_hint" {
+		t.Fatalf("expected capture hint source, got %+v", got[0])
+	}
+	// From remote capture hints (Athens_021_FemMale3 near 97,-155).
+	if math.Abs(float64(got[0].X-97.0)) > 0.01 || math.Abs(float64(got[0].Y-(-155.0))) > 0.01 {
+		t.Fatalf("capture hint coords not applied: %+v", got[0])
+	}
+}
+
+func TestDedupeNPCSpawnsByMapAndKeyWithHintsCollapsesQuestOffsets(t *testing.T) {
+	in := []npcSpawnRecord{
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_062",
+			X: 174, Y: -59, Z: 0, Heading: 0, Source: "quest_responder",
+		},
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_062",
+			X: 174, Y: -58, Z: 0, Heading: 0, Source: "quest_responder",
+		},
+	}
+	got := dedupeNPCSpawnsByMapAndKeyWithHints(in)
+	if len(got) != 1 {
+		t.Fatalf("expected deduped single Athens_062 entry, got %d", len(got))
+	}
+	if got[0].Source != "capture_npc_hint" {
+		t.Fatalf("expected capture hint to win, got %+v", got[0])
+	}
+	// Capture hint for Athens_062 from remote packets.
+	if math.Abs(float64(got[0].X-173.0)) > 0.01 || math.Abs(float64(got[0].Y-(-57.0))) > 0.01 {
+		t.Fatalf("unexpected deduped coords: %+v", got[0])
+	}
+}
+
+func TestAppendCaptureHintOnlyNPCSpawnsAddsMissingTemplateBackedHints(t *testing.T) {
+	in := []npcSpawnRecord{
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_020",
+			X: 125, Y: -200, Z: 1.7, Heading: 0, Source: "capture_npc_hint",
+		},
+	}
+	maps := []worldMapRecord{
+		{MapIndex: 0, MapID: 0, MapName: "Athens"},
+	}
+	templates := map[string]npcTemplateRecord{
+		"Athens_020": {NPCKey: "Athens_020", DisplayName: "Gideon"},
+		"Athens_056": {NPCKey: "Athens_056", DisplayName: "Battlefield Transporter"},
+		"Athens_069": {NPCKey: "Athens_069", DisplayName: "Teaching Manager"},
+	}
+
+	got := appendCaptureHintOnlyNPCSpawns(in, maps, templates)
+	byKey := map[string]npcSpawnRecord{}
+	for _, rec := range got {
+		byKey[rec.NPCKey] = rec
+	}
+
+	if _, ok := byKey["Athens_020"]; !ok {
+		t.Fatalf("expected existing Athens_020 to remain")
+	}
+	battlefield, ok := byKey["Athens_056"]
+	if !ok {
+		t.Fatalf("missing hint-only Athens_056 spawn")
+	}
+	if math.Abs(float64(battlefield.X-174.0)) > 0.01 || math.Abs(float64(battlefield.Y-(-39.0))) > 0.01 {
+		t.Fatalf("unexpected Athens_056 coords: %+v", battlefield)
+	}
+	if battlefield.MapIndex != 0 || battlefield.MapID != 0 {
+		t.Fatalf("unexpected Athens_056 map identity: %+v", battlefield)
+	}
+	if battlefield.SpawnName != "Battlefield Transporter" {
+		t.Fatalf("unexpected Athens_056 spawn name: %+v", battlefield)
+	}
+
+	teacher, ok := byKey["Athens_069"]
+	if !ok {
+		t.Fatalf("missing hint-only Athens_069 spawn")
+	}
+	if math.Abs(float64(teacher.X-151.0)) > 0.01 || math.Abs(float64(teacher.Y-(-137.0))) > 0.01 {
+		t.Fatalf("unexpected Athens_069 coords: %+v", teacher)
+	}
+	if teacher.SpawnName != "Teaching Manager" {
+		t.Fatalf("unexpected Athens_069 spawn name: %+v", teacher)
+	}
+}
+
+func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T) {
+	in := []npcSpawnRecord{
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_001",
+			X: 17, Y: -33, Z: 0, Heading: 1.7, Source: "quest_responder",
+		},
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_017",
+			X: 21, Y: -23, Z: 0, Heading: 1.7, Source: "quest_giver",
+		},
+	}
+
+	got := dedupeNPCSpawnsByMapAndKeyWithHints(in)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(got))
+	}
+
+	byKey := map[string]npcSpawnRecord{}
+	for _, rec := range got {
+		byKey[rec.NPCKey] = rec
+	}
+
+	meletiou := byKey["Athens_001"]
+	if math.Abs(float64(meletiou.X-16.0)) > 0.01 || math.Abs(float64(meletiou.Y-(-31.0))) > 0.01 {
+		t.Fatalf("Athens_001 override mismatch: %+v", meletiou)
+	}
+	if math.Abs(float64(meletiou.Heading-4.712389)) > 0.01 {
+		t.Fatalf("Athens_001 heading override mismatch: %+v", meletiou)
+	}
+	if meletiou.Source != "manual_npc_override" {
+		t.Fatalf("Athens_001 source mismatch: %+v", meletiou)
+	}
+
+	europa := byKey["Athens_017"]
+	if math.Abs(float64(europa.X-20.0)) > 0.01 || math.Abs(float64(europa.Y-(-21.0))) > 0.01 {
+		t.Fatalf("Athens_017 override mismatch: %+v", europa)
+	}
+	if math.Abs(float64(europa.Heading-3.1415927)) > 0.01 {
+		t.Fatalf("Athens_017 heading override mismatch: %+v", europa)
+	}
+	if europa.Source != "manual_npc_override" {
+		t.Fatalf("Athens_017 source mismatch: %+v", europa)
 	}
 }
