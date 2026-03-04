@@ -16,6 +16,7 @@ const (
 	MsgPlayerBrief    = 0x273B
 	MsgOpenViewMapID  = 0x2859
 	MsgNPCEntityData  = 0x2731
+	MsgEntityData     = 0x272D
 
 	MsgHeartbeatTick     = gwproto.MsgHeartbeatTick
 	MsgHeartbeatAlt      = gwproto.MsgHeartbeatAlt
@@ -25,6 +26,7 @@ const (
 	MsgCoreStateA        = 0x2720
 	MsgCoreStateB        = 0x2721
 	MsgCoreStateC        = 0x2729
+	MsgEntityAttr        = 0x2852
 	MsgCombatUpdate      = gwproto.MsgCombatUpdate
 	MsgSkillUpgrade      = gwproto.MsgSkillUpgrade
 	MsgQuestNPC          = gwproto.MsgQuestNPC

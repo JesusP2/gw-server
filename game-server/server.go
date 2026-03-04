@@ -11,16 +11,15 @@ import (
 type Server struct {
 	listener net.Listener
 	store    store.Store
-	script   *StartupScript
 	opts     HandlerOptions
 }
 
-func NewServer(addr string, st store.Store, script *StartupScript, opts HandlerOptions) (*Server, error) {
+func NewServer(addr string, st store.Store, opts HandlerOptions) (*Server, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return &Server{listener: ln, store: st, script: script, opts: opts}, nil
+	return &Server{listener: ln, store: st, opts: opts}, nil
 }
 
 func (s *Server) Serve() {
@@ -54,7 +53,6 @@ func (s *Server) handleConn(conn net.Conn) {
 		sendCipher: NewClientCipher(),
 		reader:     &PacketReader{},
 		store:      s.store,
-		script:     s.script,
 		opts:       s.opts,
 	}
 

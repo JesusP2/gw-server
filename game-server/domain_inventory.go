@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	gwschema "godswar-common/gwproto/schema"
 	"godswar-game/store"
 )
 
@@ -100,13 +101,14 @@ func (d *inventoryDomain) handleCharacterSync(activeChar *store.Character, paylo
 }
 
 func buildCapturedCharacterSyncResponse(payload []byte) ([]byte, bool) {
-	if len(payload) < 12 {
+	msg, err := gwschema.WrapCharacterSync(payload)
+	if err != nil {
 		return nil, false
 	}
 
-	reqKind := binary.LittleEndian.Uint32(payload[0:4])
-	reqA := binary.LittleEndian.Uint32(payload[4:8])
-	reqB := binary.LittleEndian.Uint32(payload[8:12])
+	reqKind := msg.RequestKind()
+	reqA := msg.RequestWordA()
+	reqB := msg.RequestWordB()
 
 	// For compact requests, remote servers answer with 3 DWORDs.
 	if reqKind != 0 {
@@ -131,18 +133,14 @@ func (d *inventoryDomain) handleEquipmentSync(activeChar *store.Character, paylo
 	resp := append([]byte(nil), payload...)
 	slot := 0
 	itemID := 0
-	hasSyncFields := len(payload) >= 20
-
+	syncMsg, err := gwschema.WrapEquipmentSync(resp)
+	hasSyncFields := err == nil
 	if hasSyncFields {
 		h.state.LastEquipSyncPayload = append([]byte(nil), payload...)
 		clearProbePairState(h.state)
 
-		slot = int(binary.LittleEndian.Uint32(payload[12:16]))
-		itemRaw := binary.LittleEndian.Uint32(payload[16:20])
-		itemID = int(itemRaw)
-		if itemRaw == ^uint32(0) {
-			itemID = 0 // unequip marker from client
-		}
+		slot = syncMsg.Slot()
+		itemID = syncMsg.ItemID()
 		if itemID < 0 {
 			itemID = 0
 		}
@@ -401,60 +399,52 @@ func (d *inventoryDomain) shouldEmitEquipmentDeltaForSync(itemID int) bool {
 }
 
 func patchEquipmentSyncResponseTail(payload []byte, slot, itemID int) {
-	if len(payload) < 36 {
+	if len(payload) < gwschema.EquipmentSyncAckPayloadLen {
+		return
+	}
+	msg, err := gwschema.WrapEquipmentSync(payload)
+	if err != nil {
 		return
 	}
 	marker := equipmentSyncAckTailSeed ^ uint32(slot<<16) ^ uint32(itemID)
-	if marker == binary.LittleEndian.Uint32(payload[28:32]) {
+	if current, ok := msg.AckMarker(); ok && marker == current {
 		marker ^= 0x13572468
 	}
-	binary.LittleEndian.PutUint32(payload[28:32], marker)
-	binary.LittleEndian.PutUint32(payload[32:36], equipmentSyncAckSessionTag)
+	msg.SetAck(marker, equipmentSyncAckSessionTag)
 }
 
 func buildEquipmentDeltaPayload(itemID int) []byte {
-	payload := make([]byte, 60)
-	binary.LittleEndian.PutUint32(payload[0:4], 0x458)
-	binary.LittleEndian.PutUint32(payload[4:8], 0x35)
-	binary.LittleEndian.PutUint32(payload[8:12], 0x2)
-	binary.LittleEndian.PutUint32(payload[24:28], 0x834)
-	binary.LittleEndian.PutUint32(payload[36:40], 0x0B54)
-	if itemID > 0 {
-		binary.LittleEndian.PutUint32(payload[52:56], uint32(itemID))
-	}
-	return payload
+	msg := gwschema.NewEquipmentDeltaPayload()
+	msg.SetItemID(itemID)
+	return msg.Bytes()
 }
 
 func buildEquipmentDeltaAckPayload() []byte {
-	payload := make([]byte, 8)
-	binary.LittleEndian.PutUint32(payload[0:4], 0x458)
-	return payload
+	return gwschema.NewEquipmentDeltaAckPayload().Bytes()
 }
 
 func buildSyntheticEquipmentSyncPayload(template []byte, slot, itemID int, hintCode uint32) []byte {
-	resp := make([]byte, 36)
+	msg := gwschema.NewEquipmentSyncPayload(36)
+	resp := msg.Bytes()
 	if len(template) >= 24 {
 		copy(resp[:24], template[:24])
 	}
-	if binary.LittleEndian.Uint32(resp[4:8]) == 0 {
-		binary.LittleEndian.PutUint32(resp[4:8], 1)
+	if syncMsg, err := gwschema.WrapEquipmentSync(resp); err == nil {
+		if binary.LittleEndian.Uint32(resp[4:8]) == 0 {
+			binary.LittleEndian.PutUint32(resp[4:8], 1)
+		}
+		syncMsg.SetSlot(slot)
+		syncMsg.SetItemID(itemID)
+		token := syncMsg.Token()
+		if hintCode != 0 {
+			token = deriveEquipmentSyncTokenFromHint(hintCode)
+		}
+		if token == 0 {
+			token = 0x4060CD75
+		}
+		syncMsg.SetToken(token)
+		return syncMsg.Bytes()
 	}
-	if slot < 0 {
-		slot = 0
-	}
-	if itemID < 0 {
-		itemID = 0
-	}
-	binary.LittleEndian.PutUint32(resp[12:16], uint32(slot))
-	binary.LittleEndian.PutUint32(resp[16:20], uint32(itemID))
-	token := binary.LittleEndian.Uint32(resp[20:24])
-	if hintCode != 0 {
-		token = deriveEquipmentSyncTokenFromHint(hintCode)
-	}
-	if token == 0 {
-		token = 0x4060CD75
-	}
-	binary.LittleEndian.PutUint32(resp[20:24], token)
 	return resp
 }
 
@@ -543,19 +533,11 @@ func shouldEmitSyntheticSyncAfterClearProbe(slot, itemID, clearSlot int, clearAt
 }
 
 func parseCharacterSyncMoveHint(payload []byte) (fromSlot, toSlot int, ok bool) {
-	if len(payload) < 12 {
+	msg, err := gwschema.WrapCharacterSync(payload)
+	if err != nil {
 		return -1, -1, false
 	}
-	if binary.LittleEndian.Uint32(payload[0:4]) != 0 {
-		return -1, -1, false
-	}
-
-	fromSlot = int(int16(binary.LittleEndian.Uint16(payload[6:8])))
-	toSlot = int(int16(binary.LittleEndian.Uint16(payload[10:12])))
-	if toSlot < 0 {
-		return fromSlot, toSlot, false
-	}
-	return fromSlot, toSlot, true
+	return msg.MoveHint()
 }
 
 func shouldApplyCharacterSyncMoveHint(fromSlot, toSlot, destinationSlot int, at time.Time) bool {

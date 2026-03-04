@@ -423,6 +423,131 @@ func TestPatchBootstrapEquipmentSyncPayload(t *testing.T) {
 	}
 }
 
+func TestBuildNPCEntityDataBootstrapPacketsUsesEntityIDs(t *testing.T) {
+	npcs := []store.WorldNPCSpawn{
+		{EntityID: 10525, NPCKey: "Athens_001", Sex: 1},
+		{EntityID: 10526, NPCKey: "Athens_002", Sex: 1},
+		{EntityID: 10527, NPCKey: "Athens_003", Sex: 1},
+		{EntityID: 10528, NPCKey: "Athens_004", Sex: 1},
+		{EntityID: 10529, NPCKey: "Athens_005", Sex: 2},
+		{EntityID: 10530, NPCKey: "Athens_006", Sex: 1},
+		{EntityID: 10531, NPCKey: "Athens_007", Sex: 1},
+		{EntityID: 10532, NPCKey: "Athens_008", Sex: 1},
+		{EntityID: 10533, NPCKey: "Athens_009", Sex: 1},
+		{EntityID: 10534, NPCKey: "Athens_010", Sex: 2},
+		{EntityID: 10535, NPCKey: "Athens_011", Sex: 2},
+		{EntityID: 10536, NPCKey: "Athens_012", Sex: 1},
+		{EntityID: 10537, NPCKey: "Athens_013", Sex: 1},
+	}
+
+	packets := buildNPCEntityDataBootstrapPackets(1112, npcs)
+	if len(packets) != bootstrapNPCEntityGroupCount*bootstrapNPCEntityPacketsPerGroup {
+		t.Fatalf("packet count: got %d want %d", len(packets), bootstrapNPCEntityGroupCount*bootstrapNPCEntityPacketsPerGroup)
+	}
+	for i, pkt := range packets {
+		if pkt.MsgType != MsgNPCEntityData {
+			t.Fatalf("packet %d type: got 0x%04X want 0x%04X", i, pkt.MsgType, MsgNPCEntityData)
+		}
+		if len(pkt.Payload) != bootstrapNPCEntityDataPayloadLen {
+			t.Fatalf("packet %d payload len: got %d want %d", i, len(pkt.Payload), bootstrapNPCEntityDataPayloadLen)
+		}
+	}
+
+	first := packets[0].Payload
+	if got := binary.LittleEndian.Uint32(first[0:4]); got != 1112 {
+		t.Fatalf("first packet self entity: got %d want 1112", got)
+	}
+	if got := binary.LittleEndian.Uint32(first[4:8]); got != bootstrapNPCEntityGroupCount {
+		t.Fatalf("first packet group count: got %d want %d", got, bootstrapNPCEntityGroupCount)
+	}
+	if first[12] != 0 || first[13] != 0 || first[14] != 0x58 {
+		t.Fatalf("first packet tags mismatch: [%d %d %d]", first[12], first[13], first[14])
+	}
+
+	// Packet #0 should carry first 12 IDs.
+	for slot := 0; slot < bootstrapNPCEntitySlotsPerPacket; slot++ {
+		off := 20 + slot*bootstrapNPCEntityBlockSpan
+		got := binary.LittleEndian.Uint32(first[off : off+4])
+		if got != npcs[slot].EntityID {
+			t.Fatalf("packet0 slot%d id: got %d want %d", slot, got, npcs[slot].EntityID)
+		}
+		anchor := binary.LittleEndian.Uint64(first[off+64 : off+72])
+		wantAnchor := bootstrapNPCEntityAnchorBase | uint64(npcs[slot].EntityID)
+		if anchor != wantAnchor {
+			t.Fatalf("packet0 slot%d anchor: got 0x%X want 0x%X", slot, anchor, wantAnchor)
+		}
+	}
+	if got := first[20+24 : 20+28]; got[0] != 0x01 || got[1] != 0x01 || got[2] != 0x01 || got[3] != 0x01 {
+		t.Fatalf("packet0 slot0 style mismatch: got % X", got)
+	}
+	if got := first[(20+4*bootstrapNPCEntityBlockSpan)+24 : (20+4*bootstrapNPCEntityBlockSpan)+28]; got[0] != 0x01 || got[1] != 0x01 || got[2] != 0x00 || got[3] != 0x05 {
+		t.Fatalf("packet0 slot4 style mismatch: got % X", got)
+	}
+
+	// Packet #1 should carry only the 13th ID then empty sentinels.
+	second := packets[1].Payload
+	if second[12] != 0 || second[13] != 12 || second[14] != 0x58 {
+		t.Fatalf("second packet tags mismatch: [%d %d %d]", second[12], second[13], second[14])
+	}
+	if got := binary.LittleEndian.Uint32(second[20:24]); got != npcs[12].EntityID {
+		t.Fatalf("packet1 slot0 id: got %d want %d", got, npcs[12].EntityID)
+	}
+	for slot := 1; slot < bootstrapNPCEntitySlotsPerPacket; slot++ {
+		off := 20 + slot*bootstrapNPCEntityBlockSpan
+		got := binary.LittleEndian.Uint32(second[off : off+4])
+		if got != ^uint32(0) {
+			t.Fatalf("packet1 slot%d expected empty marker, got 0x%08X", slot, got)
+		}
+	}
+}
+
+func TestSortedNPCEntityIDs(t *testing.T) {
+	npcs := map[uint32]store.WorldNPCSpawn{
+		10530: {},
+		0:     {},
+		10525: {},
+		10528: {},
+	}
+	ids := sortedNPCEntityIDs(npcs)
+	want := []uint32{10525, 10528, 10530}
+	if len(ids) != len(want) {
+		t.Fatalf("sorted ids len: got %d want %d", len(ids), len(want))
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("sorted ids[%d]: got %d want %d", i, ids[i], want[i])
+		}
+	}
+}
+
+func TestSortedNPCSpawns(t *testing.T) {
+	npcs := map[uint32]store.WorldNPCSpawn{
+		10530: {NPCKey: "Athens_030"},
+		0:     {NPCKey: "Athens_000"},
+		10525: {NPCKey: "Athens_025"},
+		10528: {NPCKey: "Athens_028"},
+	}
+	out := sortedNPCSpawns(npcs)
+	if len(out) != 3 {
+		t.Fatalf("sorted spawns len: got %d want 3", len(out))
+	}
+	if out[0].EntityID != 10525 || out[1].EntityID != 10528 || out[2].EntityID != 10530 {
+		t.Fatalf("sorted spawns entity order mismatch: got [%d,%d,%d]", out[0].EntityID, out[1].EntityID, out[2].EntityID)
+	}
+}
+
+func TestDeriveNPCBootstrapStyle(t *testing.T) {
+	if got := deriveNPCBootstrapStyle(store.WorldNPCSpawn{NPCKey: "Athens_045", Sex: 1}); got != [4]byte{0x01, 0x01, 0x01, 0x2D} {
+		t.Fatalf("style for male npc mismatch: got % X", got)
+	}
+	if got := deriveNPCBootstrapStyle(store.WorldNPCSpawn{NPCKey: "Athens_010", Sex: 2}); got != [4]byte{0x01, 0x01, 0x00, 0x0A} {
+		t.Fatalf("style for female npc mismatch: got % X", got)
+	}
+	if got := deriveNPCBootstrapStyle(store.WorldNPCSpawn{NPCKey: "Athens", Sex: 1}); got != [4]byte{0x01, 0x01, 0x01, 0x01} {
+		t.Fatalf("style fallback mismatch: got % X", got)
+	}
+}
+
 func TestShouldDumpPayload(t *testing.T) {
 	h := &GameHandler{opts: HandlerOptions{DumpPayloadBytes: 32}}
 	if h.shouldDumpPayload(&Packet{MsgType: MsgHeartbeatTick, Payload: []byte{1}}) {

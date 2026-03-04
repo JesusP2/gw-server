@@ -91,11 +91,27 @@ func (d *characterDomain) runWorldBootstrapPhase(loginRes *loginPhaseResult, cha
 		if err != nil {
 			return fmt.Errorf("list selected character equipment slots: %w", err)
 		}
+		resolvedMapID, err := h.primeWorldState(charRes.selectedChar.MapID)
+		if err != nil {
+			return fmt.Errorf("prime world state map=%d: %w", charRes.selectedChar.MapID, err)
+		}
+		if resolvedMapID != charRes.selectedChar.MapID {
+			if err := h.store.UpdateCharacterPosition(ctx, charRes.selectedChar.ID, resolvedMapID,
+				charRes.selectedChar.X, charRes.selectedChar.Y, charRes.selectedChar.Z); err != nil {
+				return fmt.Errorf("normalize character map id character=%d from=%d to=%d: %w",
+					charRes.selectedChar.ID, charRes.selectedChar.MapID, resolvedMapID, err)
+			}
+			log.Printf("[GAME] normalized character map id character=%d from=%d to=%d",
+				charRes.selectedChar.ID, charRes.selectedChar.MapID, resolvedMapID)
+			charRes.selectedChar.MapID = resolvedMapID
+		}
+		log.Printf("[GAME] world state primed map=%d open_maps=%d npcs=%d mobs=%d",
+			charRes.selectedChar.MapID, len(h.state.OpenViewMapIDs), len(h.state.WorldNPCByEntityID), len(h.state.WorldMobByEntityID))
 
 		h.state.SelectedCharacterID = charRes.selectedChar.ID
 		h.state.SelectedCharacterName = charRes.selectedChar.Name
 		packets := h.buildCharacterBootstrapPackets(charRes.selectedChar, stats, equipmentSlots)
-		if err := h.sendScript("db-bootstrap", packets, 0); err != nil {
+		if err := h.sendScript("db-bootstrap", packets); err != nil {
 			return fmt.Errorf("send character bootstrap packets: %w", err)
 		}
 		log.Printf("[GAME] DB bootstrap complete for user=%q character=%q class=%d faction=%d level=%d",

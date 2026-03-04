@@ -17,6 +17,25 @@ func (d *questDomain) handleQuestNPC(activeChar *store.Character, payload []byte
 	if activeChar == nil {
 		return nil
 	}
+
+	if len(payload) >= 4 {
+		entityID := binary.LittleEndian.Uint32(payload[0:4])
+		if npc, ok := h.state.WorldNPCByEntityID[entityID]; ok {
+			if err := d.sendNPCEntityData(npc); err != nil {
+				return fmt.Errorf("send 0x272D npc entity data for entity=%d: %w", entityID, err)
+			}
+			if err := sendUint32Packet(h, MsgQuestNPC,
+				uint32(clampInt(int(activeChar.ID), 0, 0x7FFFFFFF)),
+				entityID,
+				0); err != nil {
+				return fmt.Errorf("send 0x2742 npc interaction: %w", err)
+			}
+			return nil
+		}
+	}
+
+	// Fallback legacy quest progression path for synthetic test payloads where the
+	// first DWORD is a quest id instead of a world entity id.
 	questID := 1
 	if len(payload) >= 4 {
 		questID = int(binary.LittleEndian.Uint32(payload[0:4]))
@@ -63,4 +82,10 @@ func (d *questDomain) handleQuestNPC(activeChar *store.Character, payload []byte
 		return fmt.Errorf("send 0x2742: %w", err)
 	}
 	return nil
+}
+
+func (d *questDomain) sendNPCEntityData(npc store.WorldNPCSpawn) error {
+	h := d.handler
+	payload := buildNPCEntityDetailPayload(npc.EntityID, npc)
+	return h.sendRaw(BuildPacket(MsgEntityData, payload))
 }

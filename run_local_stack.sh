@@ -20,6 +20,7 @@ set -euo pipefail
 #   AUTH_GAME_HOST='127.1.1.110' AUTH_GAME_PORT='23333'
 #   GAME_LISTEN='0.0.0.0' GAME_PORT='31333'
 #   GAME_NO_CHAR_FACTION='0' GAME_IDLE_TIMEOUT_SEC='300'
+#   GAME_CLIENT_ROOT='/path/to/game/client/root' (must contain Localization/)
 #   PROXY_LISTEN='0.0.0.0' PROXY_AUTH_PORT='6999' PROXY_LOGIN_PORT='7333' PROXY_GAME_PORT='23333'
 #   PROXY_LOGIN_REMOTE='host:port' (default: 127.0.0.1:31334 to avoid remote fallback)
 #   ALLOW_GWORIGINSV='1' to bypass gworiginsv.exe + classic-port safety check
@@ -53,6 +54,7 @@ GAME_PORT="${GAME_PORT:-31333}"
 GAME_DB="${GAME_DB:-${AUTH_DB}}"
 GAME_NO_CHAR_FACTION="${GAME_NO_CHAR_FACTION:-0}"
 GAME_IDLE_TIMEOUT_SEC="${GAME_IDLE_TIMEOUT_SEC:-300}"
+GAME_CLIENT_ROOT="${GAME_CLIENT_ROOT:-${ROOT_DIR}/../..}"
 
 PROXY_LISTEN="${PROXY_LISTEN:-0.0.0.0}"
 PROXY_AUTH_PORT="${PROXY_AUTH_PORT:-6999}"
@@ -309,6 +311,7 @@ start_stack() {
     -listen "${GAME_LISTEN}"
     -port "${GAME_PORT}"
     -db "${GAME_DB}"
+    -client-root "${GAME_CLIENT_ROOT}"
     -no-char-faction "${GAME_NO_CHAR_FACTION}"
     -idle-timeout-sec "${GAME_IDLE_TIMEOUT_SEC}"
   )

@@ -28,14 +28,14 @@ type Character struct {
 }
 
 type CharacterStats struct {
-	CharacterID  int64
-	Level        int
-	HP           int
-	MaxHP        int
-	MP           int
-	MaxMP        int
-	XP           int
-	NextLevelXP  int
+	CharacterID int64
+	Level       int
+	HP          int
+	MaxHP       int
+	MP          int
+	MaxMP       int
+	XP          int
+	NextLevelXP int
 }
 
 type SkillState struct {
@@ -68,6 +68,42 @@ type EquipmentSlot struct {
 	UpgradeLevel int
 }
 
+type WorldImportSummary struct {
+	Maps         int
+	NPCTemplates int
+	NPCSpawns    int
+	MobTemplates int
+	MobSpawns    int
+}
+
+type WorldNPCSpawn struct {
+	EntityID    uint32
+	MapID       int
+	MapIndex    int
+	NPCKey      string
+	SpawnName   string
+	DisplayName string
+	Sex         int
+	X           float32
+	Y           float32
+	Z           float32
+	MainHandID  int
+	TwoHandID   int
+}
+
+type WorldMobSpawn struct {
+	EntityID    uint32
+	MapID       int
+	MapIndex    int
+	TemplateKey string
+	SpawnName   string
+	DisplayName string
+	X           float32
+	Y           float32
+	Z           float32
+	AttackType  int
+}
+
 // Store defines persistence operations required by the game server.
 type Store interface {
 	// ConsumeSession validates and marks a token as consumed (single-use).
@@ -96,5 +132,13 @@ type Store interface {
 	UpsertEquipmentSlot(ctx context.Context, characterID int64, slot int, itemID int, upgradeLevel int) error
 	// ListEquipmentSlots returns persisted slot/item state for bootstrap sync.
 	ListEquipmentSlots(ctx context.Context, characterID int64) ([]EquipmentSlot, error)
+	// EnsureWorldStaticData imports static NPC/mob/map definitions from client files.
+	EnsureWorldStaticData(ctx context.Context, clientRoot string) (*WorldImportSummary, error)
+	// ListOpenViewMapIDs returns map IDs currently known by static world data.
+	ListOpenViewMapIDs(ctx context.Context) ([]int, error)
+	// ListNPCSpawnsByMap returns persisted NPC spawn entries for the given map.
+	ListNPCSpawnsByMap(ctx context.Context, mapID int, limit int) ([]WorldNPCSpawn, error)
+	// ListMobSpawnsByMap returns persisted mob spawn entries for the given map.
+	ListMobSpawnsByMap(ctx context.Context, mapID int, limit int) ([]WorldMobSpawn, error)
 	Close() error
 }

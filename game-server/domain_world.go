@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"log"
+	"math"
+	"sort"
 	"time"
 
 	"godswar-game/store"
@@ -12,6 +15,14 @@ import (
 type worldDomain struct {
 	handler *GameHandler
 }
+
+const (
+	npcVisibilityRadius      = 80.0
+	npcVisibilityCap         = 24
+	npcVisibilitySpawnBurst  = 6
+	npcVisibilityRadiusSq    = npcVisibilityRadius * npcVisibilityRadius
+	npcVisibilityFallbackCap = 12
+)
 
 func (d *worldDomain) mainLoop(activeChar *store.Character) error {
 	h := d.handler
@@ -40,6 +51,9 @@ func (d *worldDomain) handleWorldLoopPacket(activeChar *store.Character, pkt *Pa
 		if err := d.emitCoreStateUpdates(activeChar); err != nil {
 			return fmt.Errorf("emit core state updates on heartbeat: %w", err)
 		}
+		if err := d.syncNPCVisibility(activeChar); err != nil {
+			return fmt.Errorf("sync npc visibility on heartbeat: %w", err)
+		}
 		return nil
 
 	case MsgMoveUpdate:
@@ -48,6 +62,9 @@ func (d *worldDomain) handleWorldLoopPacket(activeChar *store.Character, pkt *Pa
 		}
 		if err := d.emitCoreStateUpdates(activeChar); err != nil {
 			return fmt.Errorf("emit core state updates on movement: %w", err)
+		}
+		if err := d.syncNPCVisibility(activeChar); err != nil {
+			return fmt.Errorf("sync npc visibility on movement: %w", err)
 		}
 		return nil
 
@@ -96,6 +113,7 @@ func (d *worldDomain) emitCoreStateUpdates(activeChar *store.Character) error {
 	if activeChar == nil {
 		return nil
 	}
+	playerEntityID := uint32(clampInt(activeChar.MapID, 0, 0x7FFFFFFF))
 	ctx := context.Background()
 	stats, err := h.store.GetCharacterStats(ctx, activeChar.ID)
 	if err != nil {
@@ -103,7 +121,7 @@ func (d *worldDomain) emitCoreStateUpdates(activeChar *store.Character) error {
 	}
 
 	if err := sendUint32Packet(h, MsgCoreStateA,
-		uint32(activeChar.ID),
+		playerEntityID,
 		uint32(stats.HP),
 		uint32(stats.MP)); err != nil {
 		return fmt.Errorf("send 0x2720: %w", err)
@@ -117,7 +135,7 @@ func (d *worldDomain) emitCoreStateUpdates(activeChar *store.Character) error {
 	}
 
 	if err := sendUint32Packet(h, MsgCoreStateC,
-		uint32(activeChar.ID),
+		playerEntityID,
 		uint32(stats.Level),
 		uint32(stats.XP)); err != nil {
 		return fmt.Errorf("send 0x2729: %w", err)
@@ -142,4 +160,154 @@ func (d *worldDomain) handleMoveUpdate(activeChar *store.Character, payload []by
 		return fmt.Errorf("persist movement 0x27D2: %w", err)
 	}
 	return nil
+}
+
+type npcDistanceCandidate struct {
+	EntityID uint32
+	DistSq   float64
+}
+
+func (d *worldDomain) syncNPCVisibility(activeChar *store.Character) error {
+	h := d.handler
+	if h == nil || h.state == nil || activeChar == nil {
+		return nil
+	}
+	if len(h.state.WorldNPCByEntityID) == 0 {
+		for entityID := range h.state.VisibleNPCEntityIDs {
+			delete(h.state.VisibleNPCEntityIDs, entityID)
+		}
+		return nil
+	}
+
+	playerEntityID := uint32(clampInt(activeChar.MapID, 0, 0x7FFFFFFF))
+	candidates := make([]npcDistanceCandidate, 0, len(h.state.WorldNPCByEntityID))
+	for entityID, npc := range h.state.WorldNPCByEntityID {
+		distSq := npcDistSq(activeChar, npc)
+		if distSq <= npcVisibilityRadiusSq {
+			candidates = append(candidates, npcDistanceCandidate{EntityID: entityID, DistSq: distSq})
+		}
+	}
+	if len(candidates) == 0 {
+		// Fallback for sparse/approximate spawn coords from quest anchors.
+		for entityID, npc := range h.state.WorldNPCByEntityID {
+			candidates = append(candidates, npcDistanceCandidate{EntityID: entityID, DistSq: npcDistSq(activeChar, npc)})
+		}
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].DistSq == candidates[j].DistSq {
+			return candidates[i].EntityID < candidates[j].EntityID
+		}
+		return candidates[i].DistSq < candidates[j].DistSq
+	})
+
+	targetCap := npcVisibilityCap
+	if len(candidates) > 0 && candidates[0].DistSq > npcVisibilityRadiusSq {
+		targetCap = npcVisibilityFallbackCap
+	}
+	if len(candidates) > targetCap {
+		candidates = candidates[:targetCap]
+	}
+
+	target := make(map[uint32]struct{}, len(candidates))
+	for _, cand := range candidates {
+		target[cand.EntityID] = struct{}{}
+	}
+
+	for entityID := range h.state.VisibleNPCEntityIDs {
+		if _, keep := target[entityID]; keep {
+			continue
+		}
+		if err := d.sendNPCVisibilityPair(playerEntityID, entityID, 0); err != nil {
+			return err
+		}
+		log.Printf("[GAME] NPC leave player_entity=%d npc_entity=%d", playerEntityID, entityID)
+		delete(h.state.VisibleNPCEntityIDs, entityID)
+	}
+
+	sent := 0
+	for _, cand := range candidates {
+		entityID := cand.EntityID
+		if _, alreadyVisible := h.state.VisibleNPCEntityIDs[entityID]; alreadyVisible {
+			continue
+		}
+		npc, ok := h.state.WorldNPCByEntityID[entityID]
+		if !ok {
+			continue
+		}
+		if _, sentDetail := h.state.SentNPCEntityDataIDs[entityID]; !sentDetail {
+			if err := h.sendRaw(BuildPacket(MsgEntityData, buildNPCEntityDetailPayload(entityID, npc))); err != nil {
+				return fmt.Errorf("send 0x272D npc entity detail entity=%d: %w", entityID, err)
+			}
+			h.state.SentNPCEntityDataIDs[entityID] = struct{}{}
+		}
+		if err := d.sendNPCVisibilityPair(playerEntityID, entityID, 1); err != nil {
+			return err
+		}
+		if err := sendUint32Packet(h, MsgEntityAttr, entityID, 1); err != nil {
+			return fmt.Errorf("send 0x2852 npc entity attr entity=%d: %w", entityID, err)
+		}
+		log.Printf("[GAME] NPC enter player_entity=%d npc_entity=%d", playerEntityID, entityID)
+		h.state.VisibleNPCEntityIDs[entityID] = struct{}{}
+		sent++
+		if sent >= npcVisibilitySpawnBurst {
+			break
+		}
+	}
+	return nil
+}
+
+func (d *worldDomain) sendNPCVisibilityPair(playerEntityID uint32, npcEntityID uint32, state uint32) error {
+	h := d.handler
+	if err := sendUint32Packet(h, MsgCoreStateC, playerEntityID, npcEntityID, state); err != nil {
+		return fmt.Errorf("send 0x2729 player->npc visibility state=%d player=%d npc=%d: %w",
+			state, playerEntityID, npcEntityID, err)
+	}
+	if err := sendUint32Packet(h, MsgCoreStateC, npcEntityID, playerEntityID, state); err != nil {
+		return fmt.Errorf("send 0x2729 npc->player visibility state=%d npc=%d player=%d: %w",
+			state, npcEntityID, playerEntityID, err)
+	}
+	return nil
+}
+
+func npcDistSq(activeChar *store.Character, npc store.WorldNPCSpawn) float64 {
+	if activeChar == nil {
+		return math.MaxFloat64
+	}
+	dx := float64(activeChar.X) - float64(npc.X)
+	dy := float64(activeChar.Y) - float64(npc.Y)
+	dz := float64(activeChar.Z) - float64(npc.Z)
+	distXY := dx*dx + dy*dy
+	distXZ := dx*dx + dz*dz
+	if distXZ < distXY {
+		return distXZ
+	}
+	return distXY
+}
+
+func buildEntityStateAPayload(entityID uint32, npc store.WorldNPCSpawn, state uint32) []byte {
+	payload := make([]byte, 36)
+	binary.LittleEndian.PutUint32(payload[0:4], entityID)
+	binary.LittleEndian.PutUint32(payload[4:8], 1)
+	binary.LittleEndian.PutUint32(payload[8:12], state)
+	binary.LittleEndian.PutUint32(payload[12:16], mathFloat32Bits(npc.X))
+	binary.LittleEndian.PutUint32(payload[16:20], 0)
+	binary.LittleEndian.PutUint32(payload[20:24], mathFloat32Bits(npc.Y))
+	binary.LittleEndian.PutUint32(payload[24:28], mathFloat32Bits(npc.Z))
+	binary.LittleEndian.PutUint32(payload[28:32], 0)
+	binary.LittleEndian.PutUint32(payload[32:36], 0)
+	return payload
+}
+
+func buildEntityStateBPayload(entityID uint32, npc store.WorldNPCSpawn, action uint32) []byte {
+	payload := make([]byte, 30)
+	binary.LittleEndian.PutUint32(payload[0:4], entityID)
+	binary.LittleEndian.PutUint32(payload[4:8], 1)
+	binary.LittleEndian.PutUint32(payload[8:12], action)
+	binary.LittleEndian.PutUint32(payload[12:16], mathFloat32Bits(npc.X))
+	binary.LittleEndian.PutUint32(payload[16:20], 0)
+	binary.LittleEndian.PutUint32(payload[20:24], mathFloat32Bits(npc.Y))
+	binary.LittleEndian.PutUint32(payload[24:28], mathFloat32Bits(npc.Z))
+	binary.LittleEndian.PutUint16(payload[28:30], 0)
+	return payload
 }
