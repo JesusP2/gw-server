@@ -5,8 +5,27 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 )
+
+func withNPCSpawnOverrides(t *testing.T, overrides map[int]map[string]npcSpawnOverride) {
+	t.Helper()
+	prev := npcSpawnOverridesByMapID
+	npcSpawnOverridesByMapID = overrides
+	t.Cleanup(func() {
+		npcSpawnOverridesByMapID = prev
+	})
+}
+
+func withNPCSpawnHints(t *testing.T, hints map[int]map[string]npcSpawnHint) {
+	t.Helper()
+	prev := npcSpawnHintsByMapID
+	npcSpawnHintsByMapID = hints
+	t.Cleanup(func() {
+		npcSpawnHintsByMapID = prev
+	})
+}
 
 func TestParseNPCSpawnsFromSceneRootParsesHeading(t *testing.T) {
 	root := t.TempDir()
@@ -70,6 +89,12 @@ Atan2=3.0f
 }
 
 func TestMergeNPCSpawnsUsingQuestCoords(t *testing.T) {
+	withNPCSpawnHints(t, map[int]map[string]npcSpawnHint{
+		0: {
+			"Athens_020": {X: 125, Y: -200, Z: 1.7, Heading: 0},
+		},
+	})
+
 	quest := []npcSpawnRecord{
 		{
 			MapID: 0, MapIndex: 0, NPCKey: "Athens_020",
@@ -210,6 +235,15 @@ func TestAppendCaptureHintOnlyNPCSpawnsAddsMissingTemplateBackedHints(t *testing
 }
 
 func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T) {
+	withNPCSpawnOverrides(t, map[int]map[string]npcSpawnOverride{
+		0: {
+			"Athens_001": {X: 16.0, Y: -31.0, Z: 1.5707964, SetPosition: true, Heading: 1.5707964, SetHeading: true},
+			"Athens_017": {X: 20.0, Y: -21.0, Z: 3.1415927, SetPosition: true, Heading: 3.1415927, SetHeading: true},
+			"Athens_030": {X: 53.0, Y: -93.0, Z: 0.0, SetPosition: true, Heading: 6.1, SetHeading: true},
+			"Athens_038": {X: 54.0, Y: -96.0, Z: 1.7, SetPosition: true, Heading: 1.7, SetHeading: true},
+		},
+	})
+
 	in := []npcSpawnRecord{
 		{
 			MapID: 0, MapIndex: 0, NPCKey: "Athens_001",
@@ -281,5 +315,108 @@ func TestDedupeNPCSpawnsByMapAndKeyWithHintsAppliesManualOverrides(t *testing.T)
 	}
 	if questSupervisor.Source != "manual_npc_override" {
 		t.Fatalf("Athens_038 source mismatch: %+v", questSupervisor)
+	}
+}
+
+func TestLoadNPCSpawnOverridesFromRepoLocalJSON(t *testing.T) {
+	root := t.TempDir()
+	overridePath := filepath.Join(root, "my_server", "stack", "data")
+	if err := os.MkdirAll(overridePath, 0o755); err != nil {
+		t.Fatalf("mkdir overrides dir: %v", err)
+	}
+	raw := `{
+  "overrides": [
+    {"map_id": 0, "npc_key": "Athens_001", "x": 16, "y": -31, "z": 1.5707964, "heading": 1.5707964}
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(overridePath, "npc_spawn_overrides.json"), []byte(raw), 0o644); err != nil {
+		t.Fatalf("write overrides json: %v", err)
+	}
+
+	got, err := loadNPCSpawnOverrides(root)
+	if err != nil {
+		t.Fatalf("loadNPCSpawnOverrides: %v", err)
+	}
+	byKey := got[0]
+	rec, ok := byKey["Athens_001"]
+	if !ok {
+		t.Fatalf("expected override for Athens_001, got map=%v", byKey)
+	}
+	if math.Abs(float64(rec.X-16.0)) > 0.01 || math.Abs(float64(rec.Y-(-31.0))) > 0.01 {
+		t.Fatalf("unexpected override coords: %+v", rec)
+	}
+	if !rec.SetPosition {
+		t.Fatalf("expected SetPosition=true: %+v", rec)
+	}
+	if !rec.SetHeading || math.Abs(float64(rec.Heading-1.5707964)) > 0.01 {
+		t.Fatalf("unexpected override heading: %+v", rec)
+	}
+}
+
+func TestDedupeNPCSpawnsByMapAndKeyWithHintsKeepsSceneHeadingWhenCaptureHeadingIsZero(t *testing.T) {
+	in := []npcSpawnRecord{
+		{
+			MapID: 0, MapIndex: 0, NPCKey: "Athens_021",
+			X: 141, Y: -146, Z: 0, Heading: 2.75, Source: "scene_npc_fallback",
+		},
+	}
+
+	got := dedupeNPCSpawnsByMapAndKeyWithHints(in)
+	if len(got) != 1 {
+		t.Fatalf("expected 1 record, got %d", len(got))
+	}
+	rec := got[0]
+	if rec.Source != "capture_npc_hint" {
+		t.Fatalf("expected capture hint source, got %+v", rec)
+	}
+	if math.Abs(float64(rec.X-97.0)) > 0.01 || math.Abs(float64(rec.Y-(-155.0))) > 0.01 {
+		t.Fatalf("capture coords not applied: %+v", rec)
+	}
+	if math.Abs(float64(rec.Heading-2.75)) > 0.01 {
+		t.Fatalf("expected scene heading to be preserved when capture heading is zero: %+v", rec)
+	}
+}
+
+func TestMergeNPCSpawnsUsingQuestCoordsSuppressesSceneFallbackForStrictCaptureMap(t *testing.T) {
+	hints := map[int]map[string]npcSpawnHint{
+		7: {},
+	}
+	for i := 0; i < npcCaptureStrictMapMinHints; i++ {
+		key := "Test_" + strconv.Itoa(i)
+		hints[7][key] = npcSpawnHint{X: float32(i), Y: float32(-i), Z: 0, Heading: 0}
+	}
+	withNPCSpawnHints(t, hints)
+
+	scene := []npcSpawnRecord{
+		{
+			MapID: 7, MapIndex: 7, NPCKey: "Missing_In_Capture",
+			X: 10, Y: 20, Z: 0, Heading: 1.7, Source: "scene_npc",
+		},
+	}
+	got := mergeNPCSpawnsUsingQuestCoords(nil, scene)
+	if len(got) != 0 {
+		t.Fatalf("expected strict-capture map to suppress scene-only fallback, got %+v", got)
+	}
+}
+
+func TestMergeNPCSpawnsUsingQuestCoordsKeepsSceneFallbackForSparseCaptureMap(t *testing.T) {
+	withNPCSpawnHints(t, map[int]map[string]npcSpawnHint{
+		9: {
+			"Known": {X: 1, Y: 2, Z: 0, Heading: 0},
+		},
+	})
+
+	scene := []npcSpawnRecord{
+		{
+			MapID: 9, MapIndex: 9, NPCKey: "Missing_In_Capture",
+			X: 10, Y: 20, Z: 0, Heading: 1.7, Source: "scene_npc",
+		},
+	}
+	got := mergeNPCSpawnsUsingQuestCoords(nil, scene)
+	if len(got) != 1 {
+		t.Fatalf("expected sparse-capture map to keep scene fallback, got %+v", got)
+	}
+	if got[0].Source != "scene_npc_fallback" {
+		t.Fatalf("expected scene_npc_fallback source, got %+v", got[0])
 	}
 }

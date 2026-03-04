@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -15,8 +16,12 @@ import (
 )
 
 const (
-	npcEntityIDBase = 0x2900
-	mobEntityIDBase = 0x0100
+	npcEntityIDBase          = 0x2900
+	mobEntityIDBase          = 0x0100
+	npcCaptureHeadingEpsilon = 0.0001
+	// When a map has this many direct 0x2724 hints, treat it as fully captured
+	// and suppress legacy scene-only fallbacks that are absent from capture data.
+	npcCaptureStrictMapMinHints = 100
 )
 
 type worldMapRecord struct {
@@ -419,6 +424,11 @@ func loadWorldStaticDataset(clientRoot string) (*worldStaticDataset, error) {
 		mapByIndex[m.MapIndex] = m
 		mapNameByIndex[m.MapIndex] = m.MapName
 	}
+	overridesByMapID, err := loadNPCSpawnOverrides(clientRoot)
+	if err != nil {
+		return nil, fmt.Errorf("load npc spawn overrides: %w", err)
+	}
+	npcSpawnOverridesByMapID = overridesByMapID
 
 	npcTemplateByKey := parseNPCTemplates(npcCfg, npcNames)
 	mobTemplates, mapDefaultMobTemplate := parseMobTemplates(clientRoot, mapRecords)
@@ -699,13 +709,18 @@ func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) [
 	for _, rec := range questSpawns {
 		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
 		covered[key] = struct{}{}
+		sceneRec, hasScene := sceneByKey[key]
 		if hint, ok := lookupNPCSpawnHint(rec.MapID, rec.NPCKey); ok {
 			rec.X = hint.X
 			rec.Y = hint.Y
 			rec.Z = hint.Z
-			rec.Heading = hint.Heading
+			if shouldApplyCaptureHeading(hint.Heading) {
+				rec.Heading = hint.Heading
+			} else if hasScene {
+				rec.Heading = sceneRec.Heading
+			}
 			rec.Source = "capture_npc_hint"
-		} else if sceneRec, ok := sceneByKey[key]; ok {
+		} else if hasScene {
 			// Keep quest/live-build coordinates authoritative when no
 			// direct capture hint exists; use scene only for heading.
 			rec.Heading = sceneRec.Heading
@@ -719,11 +734,16 @@ func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) [
 		if _, ok := covered[key]; ok {
 			continue
 		}
+		if shouldSuppressSceneOnlyFallbackForMap(key.MapID, key.NPCKey) {
+			continue
+		}
 		if hint, ok := lookupNPCSpawnHint(rec.MapID, rec.NPCKey); ok {
 			rec.X = hint.X
 			rec.Y = hint.Y
 			rec.Z = hint.Z
-			rec.Heading = hint.Heading
+			if shouldApplyCaptureHeading(hint.Heading) {
+				rec.Heading = hint.Heading
+			}
 			rec.Source = "capture_npc_hint"
 		} else {
 			rec.Source = "scene_npc_fallback"
@@ -731,6 +751,18 @@ func mergeNPCSpawnsUsingQuestCoords(questSpawns, sceneSpawns []npcSpawnRecord) [
 		out = append(out, rec)
 	}
 	return dedupeNPCSpawnsByMapAndKeyWithHints(out)
+}
+
+func shouldSuppressSceneOnlyFallbackForMap(mapID int, npcKey string) bool {
+	hintsByKey, ok := npcSpawnHintsByMapID[mapID]
+	if !ok {
+		return false
+	}
+	if len(hintsByKey) < npcCaptureStrictMapMinHints {
+		return false
+	}
+	_, hasDirectHint := hintsByKey[npcKey]
+	return !hasDirectHint
 }
 
 func lookupNPCSpawnHint(mapID int, npcKey string) (npcSpawnHint, bool) {
@@ -743,27 +775,95 @@ func lookupNPCSpawnHint(mapID int, npcKey string) (npcSpawnHint, bool) {
 }
 
 type npcSpawnOverride struct {
-	X          float32
-	Y          float32
-	Z          float32
-	Heading    float32
-	SetHeading bool
+	X           float32
+	Y           float32
+	Z           float32
+	SetPosition bool
+	Heading     float32
+	SetHeading  bool
 }
 
-var npcSpawnOverridesByMapID = map[int]map[string]npcSpawnOverride{
-	0: {
-		// User-validated Athens placement fixes.
-		// Heading is radians (Atan2-style), not degrees.
-		// Europa: 180deg = pi. Meletiou: 90deg to Europa's right.
-		//
-		// Legacy client path quirk: certain NPC archetypes consume facing from the
-		// visual packet's third scalar slot (mapped from Z in our record) rather
-		// than the explicit heading scalar. Keep both aligned.
-		"Athens_001": {X: 16.0, Y: -31.0, Z: 1.5707964, Heading: 1.5707964, SetHeading: true},
-		"Athens_017": {X: 20.0, Y: -21.0, Z: 3.1415927, Heading: 3.1415927, SetHeading: true},
-		"Athens_030": {X: 53.0, Y: -93.0, Z: 0.0, Heading: 6.1, SetHeading: true},
-		"Athens_038": {X: 54.0, Y: -96.0, Z: 1.7, Heading: 1.7, SetHeading: true},
-	},
+type npcSpawnOverrideFile struct {
+	Overrides []npcSpawnOverrideJSON `json:"overrides"`
+}
+
+type npcSpawnOverrideJSON struct {
+	MapID   int      `json:"map_id"`
+	NPCKey  string   `json:"npc_key"`
+	X       *float32 `json:"x,omitempty"`
+	Y       *float32 `json:"y,omitempty"`
+	Z       *float32 `json:"z,omitempty"`
+	Heading *float32 `json:"heading,omitempty"`
+}
+
+var npcSpawnOverridesByMapID = map[int]map[string]npcSpawnOverride{}
+
+func loadNPCSpawnOverrides(clientRoot string) (map[int]map[string]npcSpawnOverride, error) {
+	candidates := []string{
+		// Local stack layout (default in run_local_stack.sh): repo root + this file.
+		filepath.Join(clientRoot, "my_server", "stack", "data", "npc_spawn_overrides.json"),
+		// Alternate layouts where clientRoot is already inside my_server/stack.
+		filepath.Join(clientRoot, "stack", "data", "npc_spawn_overrides.json"),
+		filepath.Join(clientRoot, "data", "npc_spawn_overrides.json"),
+	}
+	seen := map[string]struct{}{}
+	for _, candidate := range candidates {
+		clean := filepath.Clean(candidate)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		seen[clean] = struct{}{}
+
+		raw, err := os.ReadFile(clean)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("read %s: %w", clean, err)
+		}
+		var doc npcSpawnOverrideFile
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", clean, err)
+		}
+
+		out := map[int]map[string]npcSpawnOverride{}
+		for idx, entry := range doc.Overrides {
+			npcKey := strings.TrimSpace(entry.NPCKey)
+			if npcKey == "" {
+				continue
+			}
+			byKey, ok := out[entry.MapID]
+			if !ok {
+				byKey = map[string]npcSpawnOverride{}
+				out[entry.MapID] = byKey
+			}
+			override := npcSpawnOverride{}
+			hasAnyPos := entry.X != nil || entry.Y != nil || entry.Z != nil
+			if hasAnyPos {
+				if entry.X == nil || entry.Y == nil || entry.Z == nil {
+					return nil, fmt.Errorf("parse %s: override[%d] map=%d npc=%s requires x,y,z together", clean, idx, entry.MapID, npcKey)
+				}
+				override.X = *entry.X
+				override.Y = *entry.Y
+				override.Z = *entry.Z
+				override.SetPosition = true
+			}
+			if entry.Heading != nil {
+				override.Heading = *entry.Heading
+				override.SetHeading = true
+			}
+			if !override.SetPosition && !override.SetHeading {
+				continue
+			}
+			byKey[npcKey] = override
+		}
+		return out, nil
+	}
+	return map[int]map[string]npcSpawnOverride{}, nil
+}
+
+func shouldApplyCaptureHeading(heading float32) bool {
+	return heading > npcCaptureHeadingEpsilon || heading < -npcCaptureHeadingEpsilon
 }
 
 func lookupNPCSpawnOverride(mapID int, npcKey string) (npcSpawnOverride, bool) {
@@ -801,9 +901,11 @@ func dedupeNPCSpawnsByMapAndKeyWithHints(spawns []npcSpawnRecord) []npcSpawnReco
 	for _, rec := range spawns {
 		key := mk{MapID: rec.MapID, NPCKey: rec.NPCKey}
 		if override, ok := lookupNPCSpawnOverride(rec.MapID, rec.NPCKey); ok {
-			rec.X = override.X
-			rec.Y = override.Y
-			rec.Z = override.Z
+			if override.SetPosition {
+				rec.X = override.X
+				rec.Y = override.Y
+				rec.Z = override.Z
+			}
 			if override.SetHeading {
 				rec.Heading = override.Heading
 			}
@@ -812,7 +914,9 @@ func dedupeNPCSpawnsByMapAndKeyWithHints(spawns []npcSpawnRecord) []npcSpawnReco
 			rec.X = hint.X
 			rec.Y = hint.Y
 			rec.Z = hint.Z
-			rec.Heading = hint.Heading
+			if shouldApplyCaptureHeading(hint.Heading) {
+				rec.Heading = hint.Heading
+			}
 			rec.Source = "capture_npc_hint"
 		}
 		existing, ok := byKey[key]
@@ -921,7 +1025,6 @@ func discoverSceneRoots(clientRoot string) []string {
 		filepath.Join(clientRoot, "Scene"),
 		filepath.Join(clientRoot, "scene"),
 		filepath.Join(clientRoot, "gw-og", "Server Files (Compiled)", "gameserver", "Scene"),
-		filepath.Join(clientRoot, "..", "gw-og", "Server Files (Compiled)", "gameserver", "Scene"),
 		filepath.Join(clientRoot, "Server Files (Compiled)", "gameserver", "Scene"),
 	}
 	seen := map[string]struct{}{}
