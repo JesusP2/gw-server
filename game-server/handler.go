@@ -532,59 +532,38 @@ func buildNoCharRoleTextPayload() []byte {
 
 const (
 	bootstrapPlayerFullDataPayloadLen = 1620
-	bootstrapPlayerBriefPayloadLen    = 0x60
 	bootstrapEquipmentSyncPayloadLen  = 36
 	bootstrapEquipmentSlotCount       = 24
+	bootstrapNPCEntityDataPayloadLen  = 884
+	bootstrapNPCEntityBlockSpan       = 72
+
+	bootstrapOpenViewMapIDsCSV = "0,1,2,4,38,44,207,6,7,9,10,15,16,17,18,19,20,21,22,27,42,57"
 )
 
 var (
-	bootstrapPlayerFullDataPayloadTemplate = mustDecodeBootstrapHex(
-		"752900007465737431000000000000000000000000000000000000000000000000000000010101013500010048040000580400000000254300000000" +
-			"0000c2c2330500007c01000033050000fa00000000000000c800000000000000000000000807000034080000ffffffffffffffffffffffffffffffff" +
-			"ffffffff0101010100000000000000000000000000000000000000000000000000000000000000000000000010dbb7bef44a0600540b0000ffffffff" +
-			"ffffffffffffffffffffffffffffffff0101010100000000000000000000000000000000000000000000000000000000000000000000000013dbb7be" +
-			"f44a060078050000ffffffffffffffffffffffffffffffffffffffff0101010100000000000000000000000000000000000000000000000000000000" +
-			"000000000000000018dbb7bef44a06000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
-			"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000807000008070000",
-	)
-	bootstrapOpenViewMapPayload = mustDecodeBootstrapHex(
-		"302c312c322c342c33382c34342c3230372c362c372c392c31302c31352c31362c31372c31382c31392c32302c32312c32322c32372c34322c3537005900a050bb77f4f51900f86c5f5e18f619000300000074f51900f86c5f5e98cc71580000000050f05e5e2905000064000000a00a5b0300000000045a8288f4f5190038503b57f8f51900743f59000000c90300000000933f59004c5a8288f4f5190038503b5718f61900a4fd1900ccf5190000060000000000001cf6190022b55a000003611540a30a0100060000f86c5f5e5800000040a90a01000961158c57920f7457920f58060000f456920fab8c5800f456920fc88c58008c57920fd856920ff456920fd856920f7457920f010600000c57920ff8598288bcb5231e40fe1900ab485c00e85982887c000000",
-	)
-	bootstrapNPCEntityDataPayloadA = mustDecodeBootstrapHex(
-		"5804000001000000000000000000580000000000681f0000ffffffffffffffffffffffffffffffffffffffff010101010000000000000000000000000000000000000000000000000000000000000000000000001ddbb7bef44a0600ffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffff",
-	)
-	bootstrapNPCEntityDataPayloadB = mustDecodeBootstrapHex(
-		"580400000100000000000000000c580000000000ffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01010001000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffff",
-	)
-)
-
-func mustDecodeBootstrapHex(raw string) []byte {
-	b, err := hex.DecodeString(raw)
-	if err != nil {
-		panic(fmt.Sprintf("invalid bootstrap hex template: %v", err))
+	bootstrapOpenViewMapTail = []byte{
+		0x59, 0x00, 0xA0, 0x50, 0xBB, 0x77, 0xF4, 0xF5, 0x19, 0x00, 0xF8, 0x6C,
+		0x5F, 0x5E, 0x18, 0xF6, 0x19, 0x00, 0x03, 0x00, 0x00, 0x00, 0x74, 0xF5,
+		0x19, 0x00, 0xF8, 0x6C, 0x5F, 0x5E, 0x98, 0xCC, 0x71, 0x58, 0x00, 0x00,
+		0x00, 0x00, 0x50, 0xF0, 0x5E, 0x5E, 0x29, 0x05, 0x00, 0x00, 0x64, 0x00,
+		0x00, 0x00, 0xA0, 0x0A, 0x5B, 0x03, 0x00, 0x00, 0x00, 0x00, 0x04, 0x5A,
+		0x82, 0x88, 0xF4, 0xF5, 0x19, 0x00, 0x38, 0x50, 0x3B, 0x57, 0xF8, 0xF5,
+		0x19, 0x00, 0x74, 0x3F, 0x59, 0x00, 0x00, 0x00, 0xC9, 0x03, 0x00, 0x00,
+		0x00, 0x00, 0x93, 0x3F, 0x59, 0x00, 0x4C, 0x5A, 0x82, 0x88, 0xF4, 0xF5,
+		0x19, 0x00, 0x38, 0x50, 0x3B, 0x57, 0x18, 0xF6, 0x19, 0x00, 0xA4, 0xFD,
+		0x19, 0x00, 0xCC, 0xF5, 0x19, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x1C, 0xF6, 0x19, 0x00, 0x22, 0xB5, 0x5A, 0x00, 0x00, 0x03,
+		0x61, 0x15, 0x40, 0xA3, 0x0A, 0x01, 0x00, 0x06, 0x00, 0x00, 0xF8, 0x6C,
+		0x5F, 0x5E, 0x58, 0x00, 0x00, 0x00, 0x40, 0xA9, 0x0A, 0x01, 0x00, 0x09,
+		0x61, 0x15, 0x8C, 0x57, 0x92, 0x0F, 0x74, 0x57, 0x92, 0x0F, 0x58, 0x06,
+		0x00, 0x00, 0xF4, 0x56, 0x92, 0x0F, 0xAB, 0x8C, 0x58, 0x00, 0xF4, 0x56,
+		0x92, 0x0F, 0xC8, 0x8C, 0x58, 0x00, 0x8C, 0x57, 0x92, 0x0F, 0xD8, 0x56,
+		0x92, 0x0F, 0xF4, 0x56, 0x92, 0x0F, 0xD8, 0x56, 0x92, 0x0F, 0x74, 0x57,
+		0x92, 0x0F, 0x01, 0x06, 0x00, 0x00, 0x0C, 0x57, 0x92, 0x0F, 0xF8, 0x59,
+		0x82, 0x88, 0xBC, 0xB5, 0x23, 0x1E, 0x40, 0xFE, 0x19, 0x00, 0xAB, 0x48,
+		0x5C, 0x00, 0xE8, 0x59, 0x82, 0x88, 0x7C, 0x00, 0x00, 0x00,
 	}
-	return b
-}
+)
 
 func (h *GameHandler) buildCharacterBootstrapPackets(
 	ch *store.Character,
@@ -600,9 +579,9 @@ func (h *GameHandler) buildCharacterBootstrapPackets(
 
 	out := []scriptedPacket{
 		{MsgType: MsgPlayerFullData, Payload: buildPlayerFullDataBootstrapPayload(ch, stats)},
-		{MsgType: MsgOpenViewMapID, Payload: append([]byte(nil), bootstrapOpenViewMapPayload...)},
-		{MsgType: MsgNPCEntityData, Payload: append([]byte(nil), bootstrapNPCEntityDataPayloadA...)},
-		{MsgType: MsgNPCEntityData, Payload: append([]byte(nil), bootstrapNPCEntityDataPayloadB...)},
+		{MsgType: MsgOpenViewMapID, Payload: buildOpenViewMapBootstrapPayload()},
+		{MsgType: MsgNPCEntityData, Payload: buildNPCEntityDataBootstrapPayload(false)},
+		{MsgType: MsgNPCEntityData, Payload: buildNPCEntityDataBootstrapPayload(true)},
 	}
 	out = append(out, buildEquipmentBootstrapPackets(equipmentBySlot)...)
 	out = append(out,
@@ -614,20 +593,97 @@ func (h *GameHandler) buildCharacterBootstrapPackets(
 }
 
 func buildPlayerFullDataBootstrapPayload(ch *store.Character, stats *store.CharacterStats) []byte {
-	payload := append([]byte(nil), bootstrapPlayerFullDataPayloadTemplate...)
-	if len(payload) != bootstrapPlayerFullDataPayloadLen {
-		fallback := make([]byte, bootstrapPlayerFullDataPayloadLen)
-		copy(fallback, payload)
-		payload = fallback
-	}
+	payload := make([]byte, bootstrapPlayerFullDataPayloadLen)
+	seedPlayerFullDataDefaults(payload)
 	patchPlayerFullDataPayload(payload, ch, stats)
 	return payload
 }
 
-func buildPlayerBriefBootstrapPayload(ch *store.Character, stats *store.CharacterStats) []byte {
-	payload := make([]byte, bootstrapPlayerBriefPayloadLen)
-	patchPlayerBriefPayload(payload, ch, stats)
+func buildOpenViewMapBootstrapPayload() []byte {
+	payload := make([]byte, 0, len(bootstrapOpenViewMapIDsCSV)+1+len(bootstrapOpenViewMapTail))
+	payload = append(payload, bootstrapOpenViewMapIDsCSV...)
+	payload = append(payload, 0x00)
+	payload = append(payload, bootstrapOpenViewMapTail...)
 	return payload
+}
+
+func buildNPCEntityDataBootstrapPayload(second bool) []byte {
+	payload := make([]byte, bootstrapNPCEntityDataPayloadLen)
+	binary.LittleEndian.PutUint32(payload[0:4], 0x458)
+	binary.LittleEndian.PutUint32(payload[4:8], 1)
+	payload[14] = 0x58
+
+	if second {
+		payload[13] = 0x0C
+		fillByteRange(payload, 20, 24, 0xFF)
+		copy(payload[44:48], []byte{0x01, 0x01, 0x00, 0x01})
+	} else {
+		binary.LittleEndian.PutUint32(payload[20:24], 0x1F68)
+		copy(payload[44:48], []byte{0x01, 0x01, 0x01, 0x01})
+	}
+	fillByteRange(payload, 24, 44, 0xFF)
+
+	for block := 0; block < 11; block++ {
+		base := 72 + block*bootstrapNPCEntityBlockSpan
+		fillByteRange(payload, base+12, base+44, 0xFF)
+		copy(payload[base+44:base+48], []byte{0x01, 0x01, 0x00, 0x01})
+	}
+	if !second {
+		copy(payload[72+12:72+20], []byte{0x1D, 0xDB, 0xB7, 0xBE, 0xF4, 0x4A, 0x06, 0x00})
+	}
+	fillByteRange(payload, bootstrapNPCEntityDataPayloadLen-8, bootstrapNPCEntityDataPayloadLen, 0xFF)
+	return payload
+}
+
+func seedPlayerFullDataDefaults(payload []byte) {
+	if len(payload) < bootstrapPlayerFullDataPayloadLen {
+		return
+	}
+
+	copy(payload[0x000:], []byte{0x75, 0x29})
+	copy(payload[0x004:], []byte{0x74, 0x65, 0x73, 0x74, 0x31})
+	copy(payload[0x024:], []byte{0x01, 0x01, 0x01, 0x01, 0x35})
+	copy(payload[0x02A:], []byte{0x01})
+	copy(payload[0x02C:], []byte{0x48, 0x04})
+	copy(payload[0x030:], []byte{0x58, 0x04})
+	copy(payload[0x036:], []byte{0x25, 0x43})
+	copy(payload[0x03E:], []byte{0xC2, 0xC2, 0x33, 0x05})
+	copy(payload[0x044:], []byte{0x7C, 0x01})
+	copy(payload[0x048:], []byte{0x33, 0x05})
+	copy(payload[0x04C:], []byte{0xFA})
+	copy(payload[0x054:], []byte{0xC8})
+	copy(payload[0x060:], []byte{0x08, 0x07})
+	copy(payload[0x064:], []byte{0x34, 0x08})
+	seedPlayerFullDataEquipmentStub(payload, 0x068, [7]byte{0x10, 0xDB, 0xB7, 0xBE, 0xF4, 0x4A, 0x06}, 0x0B54)
+	seedPlayerFullDataEquipmentStub(payload, 0x0B0, [7]byte{0x13, 0xDB, 0xB7, 0xBE, 0xF4, 0x4A, 0x06}, 0x0578)
+	seedPlayerFullDataEquipmentStub(payload, 0x0F8, [7]byte{0x18, 0xDB, 0xB7, 0xBE, 0xF4, 0x4A, 0x06}, 0x0000)
+	copy(payload[0x64C:], []byte{0x08, 0x07})
+	copy(payload[0x650:], []byte{0x08, 0x07})
+}
+
+func seedPlayerFullDataEquipmentStub(payload []byte, offset int, anchor [7]byte, stat uint16) {
+	if offset < 0 || offset+70 > len(payload) {
+		return
+	}
+	fillByteRange(payload, offset, offset+20, 0xFF)
+	copy(payload[offset+20:offset+24], []byte{0x01, 0x01, 0x01, 0x01})
+	copy(payload[offset+60:offset+67], anchor[:])
+	binary.LittleEndian.PutUint16(payload[offset+68:offset+70], stat)
+}
+
+func fillByteRange(payload []byte, start int, end int, value byte) {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(payload) {
+		end = len(payload)
+	}
+	if start >= end {
+		return
+	}
+	for i := start; i < end; i++ {
+		payload[i] = value
+	}
 }
 
 func buildEquipmentBootstrapPackets(equipmentBySlot map[int]store.EquipmentSlot) []scriptedPacket {
