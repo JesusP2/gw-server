@@ -1,6 +1,6 @@
-# Local Stack Runbook
+# GodsWar Origin - Local Server Stack
 
-Last updated: 2026-03-04
+Go workspace (`go.work`) with four modules: `auth`, `game-server`, `proxy`, and `common`.
 
 ## Service Topology
 
